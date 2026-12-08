@@ -1,0 +1,4 @@
+# Windows-Dateien unverändert speichern (CRLF-Zeilenenden, BOM), damit PowerShell und cmd sie korrekt lesen
+*.ps1 -text
+*.bat -text
+*.cmd -text
