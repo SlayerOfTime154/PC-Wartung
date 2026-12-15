@@ -12,13 +12,14 @@
     oder mit -Sprache de / -Sprache en. Beim ersten Start im Menü erscheint eine Info-Seite, später jederzeit unter [H].
     Texte: Im Code steht der deutsche Text in T '...'; die englische Fassung steht in der Tabelle $enPaare (Abschnitt 0).
     Debloat = Win11Debloat (MIT-Lizenz, github.com/Raphire/Win11Debloat, Version 2026.12.09). Das Paket steckt als
-    Base64-Kommentar am Dateiende (offizielles Release-ZIP ohne Fremdsprachen außer Deutsch/Englisch, README, Run.bat
-    und Get.ps1); es wird bei Bedarf in einen Temp-Ordner entpackt, per SHA-256 geprüft und danach gelöscht.
-    Die gewählte Sprache wird an Win11Debloat weitergegeben. Die Datei nur als UTF-8 mit BOM speichern.
+    Base64-Kommentar am Dateiende (offizielles Release-ZIP; entfernt: Sprachdateien außer Deutsch/Englisch, README,
+    Run.bat, Get.ps1). Bei Bedarf wird es per SHA-256 geprüft, in einen Temp-Ordner entpackt und danach gelöscht.
+    Die gewählte Sprache wird an das Win11Debloat-Fenster weitergegeben (dessen Konsolenmenü ist immer Englisch).
+    Die Datei nur als UTF-8 mit BOM speichern.
     Komplett schließt Debloat und Startoptionen aus. Win11Debloat legt seine Sicherungen unter %LOCALAPPDATA%\Win11Debloat ab.
     Wichtig: Alles unterhalb der Paketkopfzeile am Dateiende nicht verändern oder löschen.
     Neues Modul = eine Zeile in der Modulliste + eine Funktion "Modul-<Id>" (+ englische Texte in $enPaare).
-    Dauerhafte Einstellungen (Sprache, ausgenommene Laufwerke, Aufbewahrung, letzter Lauf): Dokumente\Wartung-Logs\einstellungen.json
+    Dauerhafte Einstellungen (Sprache, ausgenommene Laufwerke, Aufbewahrung, Berichtsordner, letzter Lauf): Dokumente\Wartung-Logs\einstellungen.json
     Archiv-Pflege: Bei jedem Lauf (außer -NurAnzeigen) werden alte Logs (Standard: älter als 30 Tage, die 3 neuesten bleiben)
     und alte Treiber-Sicherungen (Standard: max. 2, höchstens 90 Tage alt, die neueste bleibt immer) automatisch gelöscht.
     Treiber-Sicherungen werden nur neu angelegt, wenn sich der Treiberbestand seit der letzten Sicherung geändert hat.
@@ -46,11 +47,13 @@
 .PARAMETER BackupErzwingen
     Legt die Treiber-Sicherung auch dann neu an, wenn sich der Treiberbestand seit der letzten Sicherung nicht geändert hat.
 .PARAMETER GeisterEntfernen
-    Im Modul Treiber zusätzlich nicht angeschlossene Geräte-Einträge entfernen (Drucker/Scanner bleiben immer unberührt).
+    Im Modul Treiber zusätzlich nicht angeschlossene Geräte-Einträge entfernen (Drucker-Klassen und USB-Geräte gängiger
+    Drucker-Hersteller bleiben unberührt).
 .PARAMETER Unbeaufsichtigt
     Keine Rückfragen, kein automatischer Neustart. Ohne -Module läuft der Standardlauf.
 .PARAMETER AufgabeEinrichten
-    Legt einmalig eine Aufgabe mit höchsten Rechten und die Desktop-Verknüpfung "Wartung starten" an.
+    Legt einmalig eine Aufgabe mit höchsten Rechten und eine Desktop-Verknüpfung an. Die Aufgabe startet unbeaufsichtigt
+    den Standardlauf, oder die mit -Module angegebenen Module. Weitere Parameter (z. B. -Sprache) werden nicht übernommen.
 .PARAMETER MitZeitplan
     Zusammen mit -AufgabeEinrichten: zusätzlich automatisch alle 4 Wochen.
 #>
@@ -89,6 +92,8 @@ $enPaare = @(
     'gestern', 'yesterday'
     'vor {0:N0} Tagen', '{0:N0} days ago'
     'unbekannt', 'unknown'
+    'Einstellungsdatei unlesbar, es gelten die Standardwerte (ausgenommene Laufwerke prüfen!): {0}', 'Settings file unreadable, defaults apply (check excluded drives!): {0}'
+    'Kopie der alten Datei: {0}', 'Copy of the old file: {0}'
     'Archiv-Pflege: {0} alte Logs und {1} alte Treiber-Sicherungen gelöscht ({2:N1} MB frei).', 'Archive cleanup: deleted {0} old logs and {1} old driver backups ({2:N1} MB freed).'
     'Archiv-Pflege: nichts Altes zu löschen.', 'Archive cleanup: nothing old to delete.'
     'Archiv-Pflege: {0}', 'Archive cleanup: {0}'
@@ -157,6 +162,7 @@ $enPaare = @(
     'Übersprungen (Nur anzeigen).', 'Skipped (show only).'
     'Vor Wartung', 'Before maintenance'
     'Wiederherstellungspunkt angelegt.', 'Restore point created.'
+    'Kein neuer Wiederherstellungspunkt angelegt: {0}', 'No new restore point created: {0}'
     'Konnte keinen Wiederherstellungspunkt anlegen: {0}', 'Could not create a restore point: {0}'
     'Windows legt standardmäßig nur einen Punkt je 24 Stunden an.', 'By default Windows creates only one restore point per 24 hours.'
     'Treiberbestand unverändert, die Sicherung vom {0} reicht. Keine neue angelegt (erzwingen: -BackupErzwingen).', 'Drivers unchanged, the backup from {0} is enough. No new one created (force: -BackupErzwingen).'
@@ -166,7 +172,7 @@ $enPaare = @(
     'ZIP ist leer.', 'ZIP is empty.'
     'Treiber gesichert: {0:N1} MB als ZIP {1:N1} MB. Wiederherstellen: ZIP entpacken, dann pnputil /add-driver *.inf /subdirs /install', 'Drivers backed up: {0:N1} MB, as ZIP {1:N1} MB. To restore: extract the ZIP, then pnputil /add-driver *.inf /subdirs /install'
     'Treiber gesichert ({0:N1} MB, ZIP nicht möglich: {1}). Wiederherstellen: pnputil /add-driver *.inf /subdirs /install', 'Drivers backed up ({0:N1} MB, ZIP not possible: {1}). To restore: pnputil /add-driver *.inf /subdirs /install'
-    'Aufbewahrung: Logs {0} Tage (die 3 neuesten bleiben), Treiber-Sicherungen max. {1} Stück bzw. {2} Tage (die neueste bleibt immer).', 'Retention: logs {0} days (the 3 newest are kept), driver backups max. {1} or {2} days (the newest is always kept).'
+    'Aufbewahrung: Logs {0} Tage (die 3 neuesten bleiben), Treiber-Sicherungen max. {1} Stück bzw. {2} Tage (die neueste bleibt immer).', 'Retention: logs {0} days (the 3 newest are kept), driver backups max. {1} copies or {2} days (the newest is always kept).'
     'Ändern im Menü unter [E] Einstellungen.', 'Change it in the menu under [E] Settings.'
     'Win11Debloat (wird nicht automatisch gelöscht)', 'Win11Debloat (not deleted automatically)'
     'Ordner', 'Folder'
@@ -187,7 +193,7 @@ $enPaare = @(
     'Alte Treiberpakete entfernen', 'Removing old driver packages'
     'Nichts zu entfernen.', 'Nothing to remove.'
     '{0} entfernt ({1}, {2}).', '{0} removed ({1}, {2}).'
-    '{0} wird noch benutzt und bleibt erhalten.', '{0} is still in use and is kept.'
+    '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).', '{0} is kept (still in use or cannot be deleted, code {1}).'
     'Nicht angeschlossene Geräte-Einträge entfernen', 'Removing entries of disconnected devices'
     '{0} Einträge würden entfernt.', '{0} entries would be removed.'
     '{0} Geister-Einträge entfernt. Windows legt sie beim Anstecken neu an.', '{0} ghost entries removed. Windows recreates them when the device is plugged in.'
@@ -228,6 +234,7 @@ $enPaare = @(
     'ausgenommen', 'excluded'
     'ja', 'yes'
     'Laufwerk {0}: hat weniger als 10 % frei.', 'Drive {0}: has less than 10 % free.'
+    'chkdsk meldet für {0}: Code {1}. Dateisystem reparieren lassen: chkdsk {0}: /f (ggf. beim nächsten Neustart).', 'chkdsk reports for {0}: code {1}. Have the file system repaired: chkdsk {0}: /f (possibly at the next restart).'
     'Von chkdsk, TRIM und Defrag ausgenommen: {0}', 'Excluded from chkdsk, TRIM and defrag: {0}'
     'Dateisystem prüfen (chkdsk /scan, nur lesen)', 'Checking file systems (chkdsk /scan, read-only)'
     'Optimieren (SSD: TRIM, HDD: Defrag)', 'Optimizing (SSD: TRIM, HDD: defrag)'
@@ -282,13 +289,15 @@ $enPaare = @(
     # Startoptionen
     'BitLocker ist aktiv: Windows kann nach dem Recovery-Key fragen. Key bereithalten!', 'BitLocker is on: Windows may ask for the recovery key. Have it ready!'
     'Jetzt neu starten?', 'Restart now?'
-    'Kein Neustart. Ein gesetztes Flag bleibt aktiv, bis du es zurücksetzt (Option 8).', 'No restart. A set flag stays active until you reset it (option 8).'
+    'Kein Neustart. Das gesetzte Flag bleibt aktiv, bis du es zurücksetzt (Neustart-Optionen, Punkt [8]).', 'No restart. The flag stays active until you reset it (restart options, item [8]).'
+    'Kein Neustart.', 'No restart.'
     'Neustart in 10 Sekunden (abbrechen: shutdown /a).', 'Restarting in 10 seconds (cancel: shutdown /a).'
     'Wartung: {0}', 'Maintenance: {0}'
     'shutdown meldet Code {0} (Option auf diesem System nicht verfügbar?).', 'shutdown reports code {0} (option not available on this system?).'
     'Fehler beim Setzen des Flags.', 'Error setting the flag.'
     'Nächster Start: {0}.', 'Next boot: {0}.'
-    'Das Flag bleibt, bis du es zurücksetzt (Option 8)!', 'The flag stays until you reset it (option 8)!'
+    'Das Flag bleibt, bis du es zurücksetzt (Neustart-Optionen, Punkt [8])!', 'The flag stays until you reset it (restart options, item [8])!'
+    'Startflags konnten nicht entfernt werden: {0}. Kein Neustart.', 'Boot flags could not be removed: {0}. No restart.'
     'Kein dauerhaftes Flag (einmaliger Safe-Mode-Start). Ein normaler Neustart genügt.', 'No permanent flag (one-time safe mode boot). A normal restart is enough.'
     'Normaler Neustart', 'Normal restart'
     'Nichts zu tun: kein Startflag gesetzt.', 'Nothing to do: no boot flag set.'
@@ -296,7 +305,7 @@ $enPaare = @(
     'Startprotokoll aus.', 'Boot log off.'
     'Startprotokoll an (ab dem nächsten Start, Datei: %windir%\ntbtlog.txt).', 'Boot log on (from the next boot, file: %windir%\ntbtlog.txt).'
     'Altes F8-Bootmenü aus (Standard).', 'Legacy F8 boot menu off (standard).'
-    'Altes F8-Bootmenü an. Auf schnellen UEFI/SSD-Systemen ist F8 oft schwer zu treffen; "Erweiterte Startoptionen" (Option 5) ist zuverlässiger.', 'Legacy F8 boot menu on. On fast UEFI/SSD systems F8 is often hard to hit; "Advanced startup" (option 5) is more reliable.'
+    'Altes F8-Bootmenü an. Auf schnellen UEFI/SSD-Systemen ist F8 oft schwer zu treffen; "Erweiterte Startoptionen" (Punkt [5]) ist zuverlässiger.', 'Legacy F8 boot menu on. On fast UEFI/SSD systems F8 is often hard to hit; "Advanced startup" (item [5]) is more reliable.'
     'Abgesicherter Modus (nur Windows-Standardtreiber)', 'Safe mode (Windows default drivers only)'
     'Abgesicherter Modus mit Netzwerk', 'Safe mode with networking'
     'Abgesicherter Modus mit Eingabeaufforderung', 'Safe mode with command prompt'
@@ -361,7 +370,7 @@ $enPaare = @(
     'Gespeichert. Ausgenommen: {0}', 'Saved. Excluded: {0}'
     'Einstellungen konnten nicht gespeichert werden.', 'Settings could not be saved.'
     '2) Aufbewahrung: was bei jedem Start automatisch gelöscht wird', '2) Retention: what is deleted automatically on every start'
-    'Aktuell: Logs {0} Tage (die 3 neuesten bleiben), Treiber-Sicherungen max. {1} Stück / {2} Tage (die neueste bleibt immer).', 'Currently: logs {0} days (the 3 newest are kept), driver backups max. {1} / {2} days (the newest is always kept).'
+    'Aktuell: Logs {0} Tage (die 3 neuesten bleiben), Treiber-Sicherungen max. {1} Stück / {2} Tage (die neueste bleibt immer).', 'Currently: logs {0} days (the 3 newest are kept), driver backups max. {1} copies / {2} days (the newest is always kept).'
     'Logs behalten (Tage)', 'Keep logs (days)'
     'Treiber-Sicherungen behalten (Anzahl)', 'Keep driver backups (count)'
     'Treiber-Sicherungen behalten (Tage)', 'Keep driver backups (days)'
@@ -375,7 +384,7 @@ $enPaare = @(
     'automatisch (Windows-Sprache)', 'automatic (Windows language)'
     'Deutsch', 'German'
     'Englisch', 'English'
-    'A = automatisch, D = Deutsch, EN = Englisch (Enter = unverändert)', 'A = automatic, D = German, EN = English (Enter = unchanged)'
+    'A = automatisch, D = Deutsch, EN = Englisch (Enter = unverändert)', 'A = automatic, DE = German, EN = English (Enter = unchanged)'
     'Einstellungen gespeichert.', 'Settings saved.'
     'Modus "Nur anzeigen": es wird nichts verändert.', 'Mode "show only": nothing is changed.'
     'Windows läuft im abgesicherten Modus ({0}). Updates/winget gehen hier meist nicht.', 'Windows is running in safe mode ({0}). Updates/winget usually do not work here.'
@@ -408,29 +417,31 @@ $enPaare = @(
     'Fernabfrage (nur lesend)', 'Remote query (read-only)'
     'Bericht: {0}.html', 'Report: {0}.html'
     '{0} nicht erreichbar oder Remoting aus: {1}', '{0} not reachable or remoting off: {1}'
-    'Startoptionen sind nur interaktiv verfügbar.', 'Startup options are only available interactively.'
+    'Neustart-Optionen sind nur interaktiv verfügbar.', 'Restart options are only available interactively.'
     'Enter für zurück zum Menü', 'Press Enter to return to the menu'
     'Enter = weiter', 'Enter = continue'
 )
 $script:EN = New-Object 'System.Collections.Generic.Dictionary[string,string]'
 for ($i = 0; $i + 1 -lt $enPaare.Count; $i += 2) { $script:EN[$enPaare[$i]] = $enPaare[$i + 1] }
 
+# $Sprache ist der Startparameter; die aktuell benutzte Sprache steht in $script:AktSprache (eigener Name, sonst
+# würde sie den Parameter überschreiben, denn Parameter liegen im Skript-Bereich).
+function Windows-Sprache { try { if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { return 'de' } } catch { }; return 'en' }
 function Ermittle-Sprache($gespeichert) {   # Reihenfolge: -Sprache, gespeicherte Einstellung, Windows-Anzeigesprache
     if ($Sprache) { return $Sprache }
     if ($gespeichert -in 'de', 'en') { return $gespeichert }
-    try { if ((Get-UICulture).TwoLetterISOLanguageName -eq 'de') { return 'de' } } catch { }
-    return 'en'
+    return (Windows-Sprache)
 }
 function T([string]$text) {
-    if ($script:Sprache -eq 'en' -and $script:EN.ContainsKey($text)) { return $script:EN[$text] }
+    if ($script:AktSprache -eq 'en' -and $script:EN.ContainsKey($text)) { return $script:EN[$text] }
     return $text
 }
-$script:Sprache = Ermittle-Sprache $null
+$script:AktSprache = Ermittle-Sprache $null
 
 # Info-Seite: wird beim ersten Start im Menü gezeigt und danach unter [H]
 function Zeige-Info {
     Clear-Host
-    if ($script:Sprache -eq 'en') {
+    if ($script:AktSprache -eq 'en') {
         Write-Host 'PC maintenance - how it works' -ForegroundColor White
         @(
             ''
@@ -557,10 +568,17 @@ function Lade-Cfg {
             $w = 0
             if ($null -ne $j.$n -and [int]::TryParse("$($j.$n)", [ref]$w) -and $w -ge 1) { $c[$n] = $w }
         }
-    } catch { }
+    } catch {
+        if (Test-Path -LiteralPath $cfgDatei) {   # Datei da, aber unlesbar: melden und beiseitelegen, damit nichts still verloren geht
+            $defekt = "$cfgDatei.defekt"
+            try { Copy-Item -LiteralPath $cfgDatei -Destination $defekt -Force -ErrorAction Stop } catch { $defekt = $null }
+            Hinweis ((T 'Einstellungsdatei unlesbar, es gelten die Standardwerte (ausgenommene Laufwerke prüfen!): {0}') -f $cfgDatei)
+            if ($defekt) { Info ((T 'Kopie der alten Datei: {0}') -f $defekt) }
+        }
+    }
     return $c
 }
-function Speichere-Cfg { try { $script:Cfg | ConvertTo-Json | Set-Content $cfgDatei -Encoding UTF8; return $true } catch { return $false } }
+function Speichere-Cfg { try { $script:Cfg | ConvertTo-Json | Set-Content $cfgDatei -Encoding UTF8 -ErrorAction Stop; return $true } catch { return $false } }
 function Aktualisiere-Ausnahmen { $script:Aus = @(Normalisiere-Laufwerke (@($script:Cfg.Ausgenommen) + @($LaufwerkeAusschliessen))) }
 function Ist-Ausgeschlossen($buchstabe) {
     $b = "$buchstabe".Trim().TrimEnd(':').ToUpper()
@@ -575,9 +593,14 @@ function Letzter-Lauf {
     } catch { return (T 'unbekannt') }
 }
 $script:Cfg = Lade-Cfg
-$script:Sprache = Ermittle-Sprache $script:Cfg.Sprache
+$script:AktSprache = Ermittle-Sprache $script:Cfg.Sprache
 Aktualisiere-Ausnahmen
 
+# Gültige Treiber-Sicherung = ZIP mit Inhalt oder Ordner mit mindestens einer .inf-Datei
+function Ist-GueltigeSicherung($b) {
+    if ($b.PSIsContainer) { return [bool](Get-ChildItem -LiteralPath $b.FullName -Recurse -File -Filter '*.inf' -ErrorAction SilentlyContinue | Select-Object -First 1) }
+    return ($b.Extension -eq '.zip' -and $b.Length -gt 0)
+}
 function Ordner-Groesse($pfad) {
     try { return [long](Get-ChildItem -LiteralPath $pfad -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } catch { return [long]0 }
 }
@@ -594,7 +617,12 @@ function Pflege-Archive([switch]$Still) {
             $anzLogs++
         }
         $grenzeBk = (Get-Date).AddDays(-1 * [int]$script:Cfg.BackupTage)
-        $bk = @(Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+        $alle = @(Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
+        foreach ($b in @($alle | Where-Object { -not (Ist-GueltigeSicherung $_) })) {   # Reste misslungener Sicherungen
+            Remove-Item -LiteralPath $b.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            $anzBackups++
+        }
+        $bk = @($alle | Where-Object { Ist-GueltigeSicherung $_ })
         $i = 0
         foreach ($b in $bk) {
             $i++
@@ -686,10 +714,10 @@ function Schreibe-Bericht($s) {
     $ordner = Berichtsordner
     New-Item -ItemType Directory -Path $ordner -Force -ErrorAction Stop | Out-Null
     $basis = Join-Path $ordner ('{0}_{1:yyyy-MM-dd}' -f $s.Computer, (Get-Date))
-    $s | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$basis.json" -Encoding UTF8
+    $s | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$basis.json" -Encoding UTF8 -ErrorAction Stop
     $e = { param($t) [Net.WebUtility]::HtmlEncode("$t") }
     $h = New-Object System.Text.StringBuilder
-    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:Sprache)'><head><meta charset='utf-8'><title>$(& $e (T 'Wartung')) $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}</style></head><body>")
+    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:AktSprache)'><head><meta charset='utf-8'><title>$(& $e (T 'Wartung')) $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}</style></head><body>")
     [void]$h.AppendLine("<h1>$(& $e $s.Computer)</h1><p>$(& $e $s.Windows)<br>$(& $e (T 'Stand')): $(& $e $s.Zeit), $(& $e ((T 'letzter Neustart vor {0} Tagen') -f $s.UptimeTage))</p><h2>$(& $e (T 'Warnungen'))</h2>")
     if (@($s.Warnungen).Count -eq 0) { [void]$h.AppendLine("<p class='ok'>$(& $e (T 'Keine Warnungen.'))</p>") }
     else { [void]$h.AppendLine('<ul>'); foreach ($x in @($s.Warnungen)) { [void]$h.AppendLine("<li class='w'>$(& $e $x)</li>") }; [void]$h.AppendLine('</ul>') }
@@ -698,7 +726,7 @@ function Schreibe-Bericht($s) {
     [void]$h.AppendLine("</table><h2>$(& $e (T 'Datenträger'))</h2><table><tr><th>$(& $e (T 'Name'))</th><th>$(& $e (T 'Typ'))</th><th>$(& $e (T 'Zustand'))</th><th>$(& $e (T 'Temp. °C'))</th><th>$(& $e (T 'Verschleiß %'))</th></tr>")
     foreach ($d in @($s.Platten)) { [void]$h.AppendLine("<tr><td>$(& $e $d.Name)</td><td>$(& $e $d.Typ)</td><td>$(& $e $d.Zustand)</td><td>$(& $e $d.TempC)</td><td>$(& $e $d.VerschleissProzent)</td></tr>") }
     [void]$h.AppendLine('</table></body></html>')
-    Set-Content -LiteralPath "$basis.html" -Value $h.ToString() -Encoding UTF8
+    Set-Content -LiteralPath "$basis.html" -Value $h.ToString() -Encoding UTF8 -ErrorAction Stop
     return $basis
 }
 
@@ -741,8 +769,12 @@ function Modul-Restore {
     if ($NurAnzeigen) { Info (T 'Übersprungen (Nur anzeigen).'); return }
     try {
         Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
-        Checkpoint-Computer -Description (T 'Vor Wartung') -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
-        Gut (T 'Wiederherstellungspunkt angelegt.')
+        $warnung = $null
+        Checkpoint-Computer -Description (T 'Vor Wartung') -RestorePointType MODIFY_SETTINGS -ErrorAction Stop -WarningAction SilentlyContinue -WarningVariable warnung
+        if ($warnung) {   # z. B. "innerhalb der letzten 1440 Minuten wurde bereits ein Punkt erstellt"
+            Hinweis ((T 'Kein neuer Wiederherstellungspunkt angelegt: {0}') -f (@($warnung)[0]))
+            Info (T 'Windows legt standardmäßig nur einen Punkt je 24 Stunden an.')
+        } else { Gut (T 'Wiederherstellungspunkt angelegt.') }
     } catch {
         Hinweis ((T 'Konnte keinen Wiederherstellungspunkt anlegen: {0}') -f $_.Exception.Message)
         Info (T 'Windows legt standardmäßig nur einen Punkt je 24 Stunden an.')
@@ -759,17 +791,23 @@ function Modul-TreiberBackup {
         $sha = [Security.Cryptography.SHA256]::Create()
         $stand = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '')
     } catch { }
-    $letzte = Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1
+    $letzte = Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
+              Where-Object { Ist-GueltigeSicherung $_ } | Select-Object -First 1
     if ($stand -and $letzte -and $script:Cfg.TreiberStand -eq $stand -and -not $BackupErzwingen) {
         Gut ((T 'Treiberbestand unverändert, die Sicherung vom {0} reicht. Keine neue angelegt (erzwingen: -BackupErzwingen).') -f $letzte.LastWriteTime.ToString((T 'dd.MM.yyyy HH:mm')))
         return
     }
     $ziel = Join-Path $backupOrdner ('Treiber_{0:yyyy-MM-dd_HH-mm}' -f (Get-Date))
-    New-Item -ItemType Directory -Path $ziel -Force | Out-Null
-    Info ((T 'Exportiere nach {0} ...') -f $ziel)
-    Export-WindowsDriver -Online -Destination $ziel | Out-Null
-    $dateien = @(Get-ChildItem $ziel -Recurse -File)
-    if ($dateien.Count -eq 0) { throw (T 'Treiber-Export ist leer.') }
+    try {   # misslingt der Export, wird der Rest gelöscht und der Fehler weitergegeben (dann löscht Modul-Treiber nichts)
+        New-Item -ItemType Directory -Path $ziel -Force -ErrorAction Stop | Out-Null
+        Info ((T 'Exportiere nach {0} ...') -f $ziel)
+        Export-WindowsDriver -Online -Destination $ziel -ErrorAction Stop | Out-Null
+        $dateien = @(Get-ChildItem $ziel -Recurse -File)
+        if (-not ($dateien | Where-Object { $_.Extension -eq '.inf' })) { throw (T 'Treiber-Export ist leer.') }
+    } catch {
+        Remove-Item -LiteralPath $ziel -Recurse -Force -ErrorAction SilentlyContinue
+        throw
+    }
     $mbRoh = ($dateien | Measure-Object Length -Sum).Sum / 1MB
     $zip = "$ziel.zip"
     try {   # als ZIP packen spart Platz (der Ordner wird danach gelöscht); bei Fehler bleibt der Ordner
@@ -867,7 +905,7 @@ function Modul-Treiber {
             # Ohne /force: Windows verweigert das Löschen, wenn das Paket noch gebraucht wird
             & pnputil.exe /delete-driver $p.Driver *> $null
             if ($LASTEXITCODE -eq 0) { Gut ((T '{0} entfernt ({1}, {2}).') -f $p.Driver, $p.ProviderName, $p.Version); $script:Zaehler.Entfernt++ }
-            else { Info ((T '{0} wird noch benutzt und bleibt erhalten.') -f $p.Driver); $script:Zaehler.Behalten++ }
+            else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $p.Driver, $LASTEXITCODE); $script:Zaehler.Behalten++ }
         }
     }
 
@@ -887,7 +925,7 @@ function Modul-Treiber {
 
 function Installiere-Updates($typ, $name, $spalten) {
     Initialize-WUModul
-    $u = @(Get-WindowsUpdate -MicrosoftUpdate -UpdateType $typ)
+    $u = @(Get-WindowsUpdate -MicrosoftUpdate -UpdateType $typ -ErrorAction Stop)
     if ($u.Count -eq 0) { Gut ((T 'Keine {0} verfügbar.') -f $name); return }
     Hinweis ((T '{0} {1} verfügbar:') -f $u.Count, $name)
     Tabelle $u $spalten
@@ -1012,7 +1050,11 @@ function Modul-Laufwerke {
     if ($uebersprungen.Count -gt 0) { Info ((T 'Von chkdsk, TRIM und Defrag ausgenommen: {0}') -f ($uebersprungen -join ', ')) }
 
     Unter (T 'Dateisystem prüfen (chkdsk /scan, nur lesen)')
-    foreach ($v in $ntfs) { Info "chkdsk $($v.DriveLetter): ..."; & chkdsk.exe "$($v.DriveLetter):" /scan }
+    foreach ($v in $ntfs) {
+        Info "chkdsk $($v.DriveLetter): ..."
+        & chkdsk.exe "$($v.DriveLetter):" /scan
+        if ($LASTEXITCODE -ge 3) { Hinweis ((T 'chkdsk meldet für {0}: Code {1}. Dateisystem reparieren lassen: chkdsk {0}: /f (ggf. beim nächsten Neustart).') -f $v.DriveLetter, $LASTEXITCODE) }
+    }
 
     Unter (T 'Optimieren (SSD: TRIM, HDD: Defrag)')
     if ($NurAnzeigen) { Info (T 'Übersprungen (Nur anzeigen).') }
@@ -1129,9 +1171,13 @@ function Warne-BitLocker {
     } catch { }
 }
 
-function Starte-Neu([string[]]$shutdownArgs, [string]$grund) {
+function Starte-Neu([string[]]$shutdownArgs, [string]$grund, [switch]$FlagGesetzt) {
     Info "$grund."
-    if (-not (JaNein (T 'Jetzt neu starten?'))) { Info (T 'Kein Neustart. Ein gesetztes Flag bleibt aktiv, bis du es zurücksetzt (Option 8).'); return }
+    if (-not (JaNein (T 'Jetzt neu starten?'))) {
+        if ($FlagGesetzt) { Info (T 'Kein Neustart. Das gesetzte Flag bleibt aktiv, bis du es zurücksetzt (Neustart-Optionen, Punkt [8]).') }
+        else { Info (T 'Kein Neustart.') }
+        return
+    }
     Info (T 'Neustart in 10 Sekunden (abbrechen: shutdown /a).')
     try { Stop-Transcript | Out-Null } catch { }
     & shutdown.exe @shutdownArgs /t 10 /c ((T 'Wartung: {0}') -f $grund)
@@ -1142,11 +1188,14 @@ function Setze-SafeMode($art, $text) {   # art: minimal | network | cmd
     Warne-BitLocker
     bcdedit /set '{current}' safeboot $(if ($art -eq 'network') { 'network' } else { 'minimal' }) | Out-Null
     if ($LASTEXITCODE -ne 0) { Hinweis (T 'Fehler beim Setzen des Flags.'); return }
-    if ($art -eq 'cmd') { bcdedit /set '{current}' safebootalternateshell yes | Out-Null }
+    if ($art -eq 'cmd') {
+        bcdedit /set '{current}' safebootalternateshell yes | Out-Null
+        if ($LASTEXITCODE -ne 0) { Hinweis (T 'Fehler beim Setzen des Flags.'); return }
+    }
     elseif (Get-BcdValue 'safebootalternateshell') { bcdedit /deletevalue '{current}' safebootalternateshell | Out-Null }
     Gut ((T 'Nächster Start: {0}.') -f $text)
-    Hinweis (T 'Das Flag bleibt, bis du es zurücksetzt (Option 8)!')
-    Starte-Neu @('/r') $text
+    Hinweis (T 'Das Flag bleibt, bis du es zurücksetzt (Neustart-Optionen, Punkt [8])!')
+    Starte-Neu @('/r') $text -FlagGesetzt
 }
 
 function Setze-StartFlagsZurueck {
@@ -1157,21 +1206,25 @@ function Setze-StartFlagsZurueck {
         return
     }
     foreach ($k in $gesetzt) { bcdedit /deletevalue '{current}' $k | Out-Null }
+    $rest = @(@($gesetzt) | Where-Object { $w = Get-BcdValue $_; $w -and $w -ine 'No' })   # nachprüfen, sonst droht eine Safe-Mode-Schleife
+    if ($rest.Count -gt 0) { Hinweis ((T 'Startflags konnten nicht entfernt werden: {0}. Kein Neustart.') -f ($rest -join ', ')); return }
     Gut ((T 'Startflags entfernt: {0}. Nächster Start = Normal.') -f (@($gesetzt) -join ', '))
     Starte-Neu @('/r') (T 'Normaler Neustart')
 }
 
 function Schalte-Bootlog {
-    if ((Get-BcdValue 'bootlog') -ieq 'yes') { bcdedit /deletevalue '{current}' bootlog | Out-Null; Gut (T 'Startprotokoll aus.') }
-    else { bcdedit /set '{current}' bootlog yes | Out-Null; Gut (T 'Startprotokoll an (ab dem nächsten Start, Datei: %windir%\ntbtlog.txt).') }
+    if ((Get-BcdValue 'bootlog') -ieq 'yes') { bcdedit /deletevalue '{current}' bootlog | Out-Null; $ok = (T 'Startprotokoll aus.') }
+    else { bcdedit /set '{current}' bootlog yes | Out-Null; $ok = (T 'Startprotokoll an (ab dem nächsten Start, Datei: %windir%\ntbtlog.txt).') }
+    if ($LASTEXITCODE -eq 0) { Gut $ok } else { Hinweis (T 'Fehler beim Setzen des Flags.') }
 }
 
 function Schalte-F8Menue {
-    if ((Get-BcdValue 'bootmenupolicy') -ieq 'legacy') { bcdedit /set '{current}' bootmenupolicy standard | Out-Null; Gut (T 'Altes F8-Bootmenü aus (Standard).') }
+    if ((Get-BcdValue 'bootmenupolicy') -ieq 'legacy') { bcdedit /set '{current}' bootmenupolicy standard | Out-Null; $ok = (T 'Altes F8-Bootmenü aus (Standard).') }
     else {
         bcdedit /set '{current}' bootmenupolicy legacy | Out-Null
-        Gut (T 'Altes F8-Bootmenü an. Auf schnellen UEFI/SSD-Systemen ist F8 oft schwer zu treffen; "Erweiterte Startoptionen" (Option 5) ist zuverlässiger.')
+        $ok = (T 'Altes F8-Bootmenü an. Auf schnellen UEFI/SSD-Systemen ist F8 oft schwer zu treffen; "Erweiterte Startoptionen" (Punkt [5]) ist zuverlässiger.')
     }
+    if ($LASTEXITCODE -eq 0) { Gut $ok } else { Hinweis (T 'Fehler beim Setzen des Flags.') }
 }
 
 function Fuehre-Startmodus($name) {
@@ -1239,7 +1292,7 @@ function Modul-Debloat {
     $argumente = @($varianten[$wahl])
     if ($argumente -contains '-Silent' -and -not (JaNein (T 'Standardprofil jetzt ohne weitere Rückfrage anwenden?'))) { Info (T 'Abgebrochen.'); return }
     # Sprache der Wartung an Win11Debloat weitergeben (wirkt auf das Fenster)
-    $argumente += @('-Language', $(if ($script:Sprache -eq 'de') { 'de-DE' } else { 'en-US' }))
+    $argumente += @('-Language', $(if ($script:AktSprache -eq 'de') { 'de-DE' } else { 'en-US' }))
 
     $ziel = Join-Path $env:TEMP 'Wartung-Win11Debloat'
     try {
@@ -1367,7 +1420,7 @@ function Bearbeite-Einstellungen {
     $neueSprache = switch -Regex ($sp) { '^(a|auto)$' { 'auto' } '^(d|de)$' { 'de' } '^(e|en)$' { 'en' } default { $null } }
     if ($neueSprache) {
         $script:Cfg.Sprache = $(if ($neueSprache -eq 'auto') { $null } else { $neueSprache })
-        $script:Sprache = Ermittle-Sprache $script:Cfg.Sprache
+        $script:AktSprache = $(if ($neueSprache -eq 'auto') { Windows-Sprache } else { $neueSprache })   # gilt sofort, auch nach -Sprache
         $geaendert = $true
     }
     if ($geaendert) { if (Speichere-Cfg) { Gut (T 'Einstellungen gespeichert.') } else { Hinweis (T 'Einstellungen konnten nicht gespeichert werden.') } }
@@ -1495,10 +1548,10 @@ if ($ComputerName) {
 }
 
 if ($Startmodus) {
-    if ($Unbeaufsichtigt) { Hinweis (T 'Startoptionen sind nur interaktiv verfügbar.') }
+    if ($Unbeaufsichtigt) { Hinweis (T 'Neustart-Optionen sind nur interaktiv verfügbar.') }
     else { Fuehre-Startmodus $Startmodus }
     try { Stop-Transcript | Out-Null } catch { }
-    Read-Host (T 'Fertig. Zum Schließen Enter drücken')
+    if (-not $Unbeaufsichtigt) { Read-Host (T 'Fertig. Zum Schließen Enter drücken') }
     exit
 }
 

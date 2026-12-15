@@ -27,7 +27,7 @@ Das Skript nimmt automatisch die Sprache von Windows: deutsches Windows → Deut
 Start-Wartung.bat -Sprache en
 ```
 
-Die Sprache wird auch an Win11Debloat weitergegeben.
+Die Sprache wird auch an das Fenster von Win11Debloat weitergegeben (dessen Konsolenmenü ist immer Englisch).
 
 ### Beispiele ohne Menü
 
@@ -55,6 +55,15 @@ Im Code steht jeder Text auf Deutsch in `T '...'`. Die englische Fassung steht i
 
 ## Änderungen
 
+**2026-12-15 (Prüfung)**
+- Sprachwahl unter `E` und gespeicherte Sprache wirken jetzt wirklich (vorher galt immer nur die Windows-Sprache bzw. `-Sprache`).
+- Wiederherstellungspunkt: meldet jetzt ehrlich, wenn Windows keinen neuen anlegt (Grenze 24 Stunden).
+- Treiber-Sicherung: misslungene Sicherungen werden gelöscht und nie als „neueste Sicherung“ gezählt; ohne gültige Sicherung werden keine Treiber entfernt.
+- Einstellungen und Berichte: Schreibfehler werden gemeldet statt „gespeichert“ anzuzeigen; eine unlesbare Einstellungsdatei wird gemeldet und als `.defekt` gesichert.
+- chkdsk-Fehler, fehlgeschlagene Windows-Update-Abfragen und bcdedit-Fehler werden jetzt als Hinweis gemeldet. „Normal starten“ startet nur neu, wenn die Startflags wirklich entfernt sind.
+- `-Startmodus` zusammen mit `-Unbeaufsichtigt` wartet nicht mehr auf Enter.
+- Texte: „Option 8/5“ heißt jetzt „Neustart-Optionen, Punkt [8]/[5]“; Kopfhilfe präzisiert.
+
 **2026-12-15**
 - Deutsch und Englisch: automatisch nach Windows-Sprache, änderbar unter `E` oder mit `-Sprache de|en`.
 - Info-Seite beim ersten Start, später mit `H` im Menü.
@@ -66,7 +75,7 @@ Im Code steht jeder Text auf Deutsch in `T '...'`. Die englische Fassung steht i
 - `-ComputerName PC1,PC2` funktioniert jetzt auch nach der automatischen Rechte-Anforderung.
 - Startoptionen: BCD-Werte `No` werden nicht mehr als „gesetzt“ bzw. „an“ angezeigt.
 - Neustart-Hinweis „Neustart in 10 Sekunden“ erscheint erst nach der Bestätigung.
-- `Start-Wartung.bat`: prüft, ob `Wartung.ps1` daneben liegt, und gibt den Exitcode weiter.
+- `Start-Wartung.bat`: prüft, ob `Wartung.ps1` daneben liegt, und gibt den Exitcode weiter (nur wenn schon als Administrator gestartet; sonst startet das Skript sich mit Adminrechten neu und der Exitcode geht verloren).
 
 ---
 
@@ -81,7 +90,7 @@ Modular maintenance script for Windows 10/11 with a menu, in German or English: 
 3. On the first start an info page explains how everything works. Show it again any time with `H` in the menu.
 4. In the menu enter numbers (e.g. `3,6,11`), `S` for the standard run, `E` for settings.
 
-The language follows Windows (German Windows → German, anything else → English). Change it in the menu under `E` (item 4) or with `Start-Wartung.bat -Sprache de`. The language is also passed on to Win11Debloat.
+The language follows Windows (German Windows → German, anything else → English). Change it in the menu under `E` (item 4) or with `Start-Wartung.bat -Sprache de`. The language is also passed on to the Win11Debloat window (its console menu is always English).
 
 Try it without changing anything first:
 
