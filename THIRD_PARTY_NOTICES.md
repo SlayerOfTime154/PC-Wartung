@@ -1,6 +1,6 @@
 # Fremde Komponenten
 
-`Wartung.ps1` enthält am Dateiende das Paket **Win11Debloat** (Version 2026.10.30) von Raphire, https://github.com/Raphire/Win11Debloat, als Base64-Kommentar. Es steht unter der folgenden Lizenz:
+`Wartung.ps1` enthält am Dateiende das Paket **Win11Debloat** (Version 2026.12.09) von Raphire, https://github.com/Raphire/Win11Debloat, als Base64-Kommentar. Es steht unter der folgenden Lizenz:
 
 ```
 MIT License
