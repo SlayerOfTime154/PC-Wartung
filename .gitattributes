@@ -2,3 +2,7 @@
 *.ps1 -text
 *.bat -text
 *.cmd -text
+
+# Linux-Dateien immer mit LF-Zeilenenden, sonst laufen sh und python3 nicht
+*.sh text eol=lf
+*.py text eol=lf

@@ -4,6 +4,8 @@
 
 Modular maintenance script for Windows 10/11 with a menu, in English or German: restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
 
+**Linux:** a separate Python version with the same ideas is in the folder `linux/`, see [Linux version](#linux-version).
+
 ## Files
 
 | File | Purpose |
@@ -12,6 +14,8 @@ Modular maintenance script for Windows 10/11 with a menu, in English or German: 
 | `Wartung.ps1` | The script itself. Requests administrator rights on its own. |
 | `LICENSE` | MIT license for this project. |
 | `THIRD_PARTY_NOTICES.md` | License of the embedded Win11Debloat package. |
+| `linux/pc_maintenance.py` | Linux version (Python 3.6+, no extra packages). |
+| `linux/start-pc-maintenance.sh` | Starter for the Linux version. |
 
 ## How to use
 
@@ -103,6 +107,51 @@ Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.js
 
 The **Driver updates** module shows the installed and the new version side by side for each update offered by Windows Update.
 
+## Linux version
+
+`linux/pc_maintenance.py` is a separate program for Linux with the same menu, the same two languages, HTML/JSON report, history and support package. It only needs Python 3 (pre-installed on almost every distribution) and works with **apt** (Debian, Ubuntu, Mint), **dnf** (Fedora, RHEL), **zypper** (openSUSE) and **pacman** (Arch, Manjaro).
+
+```bash
+sh linux/start-pc-maintenance.sh             # menu
+sh linux/start-pc-maintenance.sh --dry-run   # check only, change nothing
+sh linux/start-pc-maintenance.sh --list      # list the modules
+sh linux/start-pc-maintenance.sh -m Updates Sicherheit
+```
+
+It asks for administrator rights itself (sudo). Always start it with `sh ...` (that also works from a USB stick, where files cannot be marked as executable).
+
+| Module (`-m` name) | What it does |
+|---|---|
+| Snapshot (`Snapshot`) * | Timeshift or Snapper snapshot before changes (if installed) |
+| System updates (`Updates`) * | All packages via apt, dnf, zypper or pacman |
+| Apps (`Apps`) * | Flatpak and Snap apps |
+| Firmware updates (`Firmware`) * | BIOS/device firmware via fwupd, installed only after asking |
+| Old packages and kernels (`Pakete`) * | Unneeded packages and old kernels (apt/dnf); orphans on Arch after asking |
+| Repair package management (`Reparatur`), interactive | Half-finished installs, stale lock, cache |
+| Security check (`Sicherheit`) * | Firewall, Secure Boot, disk encryption, TPM, automatic updates, SSH server, AppArmor/SELinux |
+| Clean up (`Aufraeumen`) | Package cache, journal older than 4 weeks, old Snap versions, unused Flatpak runtimes, thumbnails, trash (asks) |
+| Browser cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave (also Flatpak/Snap versions) |
+| Archive (`Archiv`) | Deletes old logs |
+| Warnings (`Warnungen`) * | Free space, SMART, restart needed, failed services, time since last maintenance |
+| Export report (`Export`) | HTML + JSON, including security check and history |
+| Support package (`Supportpaket`) | ZIP with logs, report, system info, package list, error messages |
+| Drives (`Laufwerke`) | SMART, usage, Btrfs error counters, TRIM |
+| Largest folders (`GrosseOrdner`) | What fills `/` (display only) |
+| Network (`Netzwerk`) | Connection, DNS, optional NetworkManager restart |
+| System report (`Bericht`) | RAM, load, failed services, out-of-memory, hardware errors, error sources |
+| Check startup (`Autostart`) | Startup entries with missing programs or not from a package, enabled services |
+| Hardware inventory (`Inventar`) | Device, BIOS, CPU, RAM sticks, GPU, disks |
+| Battery report (`Akku`) | Design vs. current capacity, charge cycles (laptops) |
+| Memory test (`Speichertest`), interactive | Memtest86+ in the boot menu, or a quick test with memtester |
+| Restart options (`Startoptionen`), interactive | Restart into the UEFI/BIOS settings, normal restart |
+
+Optional tools are used when installed and otherwise named with the package to install: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`.
+
+- Monthly unattended run: `sh linux/start-pc-maintenance.sh --install-timer` (systemd timer; remove with `--remove-timer`).
+- Entry in the application menu: `sh linux/start-pc-maintenance.sh --install-shortcut`.
+- Data, settings, logs and history: `~/.local/share/pc-maintenance`. Reports: `~/Documents/PC-Maintenance-Reports` (next to the script when it runs from a USB stick).
+- `--dry-run` still reloads the package lists (e.g. `apt-get update`) so that it can show available updates. It installs and deletes nothing.
+
 ## Changing or adding texts
 
 In the code every text is written in German inside `T '...'`. The English version is in the `$enPaare` table at the top of `Wartung.ps1` (one line per text: `'Deutsch', 'English'`). If a line is missing, the German text is shown.
@@ -132,6 +181,8 @@ The change log is in the German section below.
 
 Modulares Wartungsskript für Windows 10/11 mit Menü, auf Deutsch oder Englisch: Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
 
+**Linux:** Eine eigene Python-Version mit denselben Ideen liegt im Ordner `linux/`, siehe [Linux-Version](#linux-version-1).
+
 ## Dateien
 
 | Datei | Zweck |
@@ -139,6 +190,8 @@ Modulares Wartungsskript für Windows 10/11 mit Menü, auf Deutsch oder Englisch
 | `Start-Wartung.bat` | Doppelklick-Starter. Startet `Wartung.ps1` und reicht alle Parameter durch. |
 | `Wartung.ps1` | Das eigentliche Skript. Fordert Administratorrechte selbst an. |
 | `THIRD_PARTY_NOTICES.md` | Lizenz des eingebetteten Win11Debloat-Pakets. |
+| `linux/pc_maintenance.py` | Linux-Version (Python 3.6+, keine zusätzlichen Pakete). |
+| `linux/start-pc-maintenance.sh` | Starter für die Linux-Version. |
 
 ## Benutzung
 
@@ -214,6 +267,51 @@ Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.j
 - `Wartung.ps1` nur als UTF-8 mit BOM speichern, sonst zeigt Windows PowerShell 5.1 die Umlaute falsch an.
 - Zum Herunterladen von GitHub: grüner Button **Code** > **Download ZIP**, dann ZIP entpacken. Windows markiert heruntergeladene Dateien eventuell als „aus dem Internet“: Rechtsklick auf die ZIP > Eigenschaften > **Zulassen** anhaken, dann erst entpacken.
 
+## Linux-Version
+
+`linux/pc_maintenance.py` ist ein eigenes Programm für Linux mit demselben Menü, denselben zwei Sprachen, HTML/JSON-Bericht, Verlauf und Support-Paket. Es braucht nur Python 3 (auf fast jeder Distribution schon installiert) und funktioniert mit **apt** (Debian, Ubuntu, Mint), **dnf** (Fedora, RHEL), **zypper** (openSUSE) und **pacman** (Arch, Manjaro).
+
+```bash
+sh linux/start-pc-maintenance.sh             # Menü
+sh linux/start-pc-maintenance.sh --dry-run   # nur prüfen, nichts ändern
+sh linux/start-pc-maintenance.sh --list      # Module auflisten
+sh linux/start-pc-maintenance.sh -m Updates Sicherheit
+```
+
+Administratorrechte fordert es selbst an (sudo). Immer mit `sh ...` starten (das klappt auch vom USB-Stick, wo Dateien nicht als ausführbar markiert werden können).
+
+| Modul (`-m`-Name) | Was es macht |
+|---|---|
+| Snapshot (`Snapshot`) * | Timeshift- oder Snapper-Snapshot vor Änderungen (falls installiert) |
+| Systemupdates (`Updates`) * | Alle Pakete über apt, dnf, zypper oder pacman |
+| Apps (`Apps`) * | Flatpak- und Snap-Apps |
+| Firmware-Updates (`Firmware`) * | BIOS-/Geräte-Firmware über fwupd, Installation nur nach Rückfrage |
+| Alte Pakete und Kernel (`Pakete`) * | Überflüssige Pakete und alte Kernel (apt/dnf); bei Arch verwaiste Pakete nach Rückfrage |
+| Paketverwaltung reparieren (`Reparatur`), interaktiv | Halb fertige Installationen, alte Sperre, Cache |
+| Sicherheits-Check (`Sicherheit`) * | Firewall, Secure Boot, Verschlüsselung, TPM, automatische Updates, SSH-Server, AppArmor/SELinux |
+| Aufräumen (`Aufraeumen`) | Paket-Cache, Journal älter als 4 Wochen, alte Snap-Versionen, unbenutzte Flatpak-Laufzeiten, Vorschaubilder, Papierkorb (fragt) |
+| Browser-Cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave (auch Flatpak-/Snap-Versionen) |
+| Archiv-Pflege (`Archiv`) | Löscht alte Logs |
+| Warnungen (`Warnungen`) * | Freier Platz, SMART, Neustart nötig, fehlgeschlagene Dienste, Wartungs-Alter |
+| Bericht exportieren (`Export`) | HTML + JSON, mit Sicherheits-Check und Verlauf |
+| Support-Paket (`Supportpaket`) | ZIP mit Logs, Bericht, Systeminfo, Paketliste, Fehlermeldungen |
+| Laufwerke (`Laufwerke`) | SMART, Belegung, Btrfs-Fehlerzähler, TRIM |
+| Größte Ordner (`GrosseOrdner`) | Was belegt `/` (nur Anzeige) |
+| Netzwerk (`Netzwerk`) | Verbindung, DNS, optional NetworkManager neu starten |
+| Systembericht (`Bericht`) | RAM, Last, fehlgeschlagene Dienste, Speicher voll, Hardwarefehler, Fehlerquellen |
+| Autostart prüfen (`Autostart`) | Autostart-Einträge mit fehlendem Programm oder nicht aus einem Paket, aktivierte Dienste |
+| Hardware-Inventar (`Inventar`) | Gerät, BIOS, CPU, RAM-Riegel, GPU, Datenträger |
+| Akku-Bericht (`Akku`) | Nennkapazität gegen aktuelle Kapazität, Ladezyklen (Laptops) |
+| Speichertest (`Speichertest`), interaktiv | Memtest86+ im Startmenü oder Kurztest mit memtester |
+| Neustart-Optionen (`Startoptionen`), interaktiv | Neustart in die UEFI/BIOS-Einstellungen, normaler Neustart |
+
+Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt das Programm das Paket zum Nachinstallieren: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`.
+
+- Monatlicher Lauf ohne Rückfragen: `sh linux/start-pc-maintenance.sh --install-timer` (systemd-Timer; entfernen mit `--remove-timer`).
+- Eintrag im Anwendungsmenü: `sh linux/start-pc-maintenance.sh --install-shortcut`.
+- Daten, Einstellungen, Logs und Verlauf: `~/.local/share/pc-maintenance`. Berichte: `~/Dokumente/PC-Maintenance-Reports` (neben dem Skript, wenn es vom USB-Stick läuft).
+- `--dry-run` lädt trotzdem die Paketlisten neu (z. B. `apt-get update`), damit verfügbare Updates angezeigt werden können. Installiert oder gelöscht wird nichts.
+
 ## Texte ändern oder ergänzen
 
 Im Code steht jeder Text auf Deutsch in `T '...'`. Die englische Fassung steht in der Tabelle `$enPaare` am Anfang von `Wartung.ps1` (eine Zeile pro Text: `'Deutsch', 'English'`). Fehlt eine Zeile, erscheint der deutsche Text.
@@ -246,6 +344,9 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Linux)**
+- Neu: Linux-Version als Python-Programm im Ordner `linux/` (22 Module, Deutsch/Englisch, Bericht, Verlauf, Support-Paket, monatlicher systemd-Timer).
 
 **2026-12-17 (Neue Module)**
 - Neu: Sicherheits-Check (Ampel, auch im HTML-Bericht), Windows Update reparieren, Browser-Cache, Support-Paket, Größte Ordner, Autostart prüfen, Akku-Bericht, Speichertest.
