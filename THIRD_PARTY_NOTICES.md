@@ -1,6 +1,8 @@
 # Fremde Komponenten
 
-`Wartung.ps1` enthält am Dateiende das Paket **Win11Debloat** (Version 2026.12.09) von Raphire, https://github.com/Raphire/Win11Debloat, als Base64-Kommentar. Es steht unter der folgenden Lizenz:
+Das Modul „Windows entrümpeln“ in `Wartung.ps1` lädt bei Bedarf das Paket **Win11Debloat** (Version 2026.12.09) von Raphire, https://github.com/Raphire/Win11Debloat, aus dem offiziellen Release herunter und prüft es per SHA-256. Es ist nicht in diesem Repository enthalten. Es steht unter der folgenden Lizenz:
+
+(The "Debloat Windows" module downloads Win11Debloat 2026.12.09 from its official release on demand and verifies it by SHA-256. It is not part of this repository. License:)
 
 ```
 MIT License

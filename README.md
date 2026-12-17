@@ -14,7 +14,7 @@ Modular PC maintenance with a menu, in English or German, for **Windows 10/11** 
 | `Start-Wartung.bat` | Double-click launcher. Starts `Wartung.ps1` and passes on all parameters. |
 | `Wartung.ps1` | The script itself. Requests administrator rights on its own. |
 | `LICENSE` | MIT license for this project. |
-| `THIRD_PARTY_NOTICES.md` | License of the embedded Win11Debloat package. |
+| `THIRD_PARTY_NOTICES.md` | License of Win11Debloat (loaded on demand). |
 | `linux/pc_maintenance.py` | Linux version (Python 3.6+, no extra packages). |
 | `linux/start-pc-maintenance.sh` | Starter for the Linux version. |
 
@@ -59,7 +59,7 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 
 ### Self-update
 
-`U` in the menu (or `-SelbstUpdate`) looks on GitHub for a newer version of `Wartung.ps1` and `Start-Wartung.bat` and installs it after asking. Before the old file is replaced, the new one is checked (complete download, version number, PowerShell syntax, checksum of the embedded Win11Debloat package); if a check fails, nothing is changed. The old file stays as `Wartung.ps1.bak`. Once a day the menu checks quietly and shows a line when a new version is there (switch off under `E`, item 5). In a Git clone it only points to `git pull`. Versions from before 2026-12-17.2 have no self-update yet: download them once more by hand.
+`U` in the menu (or `-SelbstUpdate`) looks on GitHub for a newer version of `Wartung.ps1` and `Start-Wartung.bat` and installs it after asking. Before the old file is replaced, the new one is checked (complete download, version number, PowerShell syntax); if a check fails, nothing is changed. The old file stays as `Wartung.ps1.bak`. Once a day the menu checks quietly and shows a line when a new version is there (switch off under `E`, item 5). In a Git clone it only points to `git pull`. Versions from before 2026-12-17.2 have no self-update yet: download them once more by hand.
 
 ## Modules
 
@@ -102,7 +102,7 @@ Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.js
 ## Important
 
 - Browser cache and battery report work on the Windows account that confirmed the administrator prompt. If you type in a different administrator account there, that account's browser cache is cleared.
-- Do not edit anything below the `###DEBLOAT-PAKET` line at the end of `Wartung.ps1`; it is verified by SHA-256.
+- The module "Debloat Windows" downloads Win11Debloat 2026.12.09 from GitHub when it starts and runs it only if the SHA-256 checksum matches. Without internet: put the official `Win11Debloat.zip` of that release next to `Wartung.ps1`; it is used instead (same check).
 - Save `Wartung.ps1` only as UTF-8 with BOM, otherwise Windows PowerShell 5.1 shows special characters wrongly.
 - Downloading from GitHub: green **Code** button > **Download ZIP**. Windows may mark the file as "from the internet": right-click the ZIP > Properties > tick **Unblock**, then extract.
 
@@ -222,7 +222,7 @@ In the code every text is written in German inside `T '...'`. The English versio
 
 ## Similar programs
 
-- [Win11Debloat](https://github.com/Raphire/Win11Debloat): built in here (module "Debloat Windows").
+- [Win11Debloat](https://github.com/Raphire/Win11Debloat): used by the module "Debloat Windows" (downloaded on demand, checksum pinned).
 - [WinUtil (Chris Titus Tech)](https://github.com/ChrisTitusTech/winutil): install programs, tweaks, fixes, updates.
 - [Windows-Maintenance-Tool](https://github.com/ios12checker/Windows-Maintenance-Tool): updates across many package sources, maintenance.
 - [Driver Store Explorer](https://github.com/lostindark/DriverStoreExplorer): graphical tool for the driver store, can select and delete old drivers.
@@ -235,7 +235,7 @@ Written by **SlayerOfTime154** together with **Claude**, an AI assistant by Anth
 
 ## License
 
-Own code: MIT license, see `LICENSE`. The embedded Win11Debloat keeps its own MIT license, see `THIRD_PARTY_NOTICES.md`.
+Own code: MIT license, see `LICENSE`. Win11Debloat, downloaded on demand, keeps its own MIT license, see `THIRD_PARTY_NOTICES.md`.
 
 The change log is in the German section below.
 
@@ -254,7 +254,7 @@ Modulare PC-Wartung mit Menü, auf Deutsch oder Englisch, für **Windows 10/11**
 |---|---|
 | `Start-Wartung.bat` | Doppelklick-Starter. Startet `Wartung.ps1` und reicht alle Parameter durch. |
 | `Wartung.ps1` | Das eigentliche Skript. Fordert Administratorrechte selbst an. |
-| `THIRD_PARTY_NOTICES.md` | Lizenz des eingebetteten Win11Debloat-Pakets. |
+| `THIRD_PARTY_NOTICES.md` | Lizenz von Win11Debloat (wird bei Bedarf geladen). |
 | `linux/pc_maintenance.py` | Linux-Version (Python 3.6+, keine zusätzlichen Pakete). |
 | `linux/start-pc-maintenance.sh` | Starter für die Linux-Version. |
 
@@ -293,7 +293,7 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 
 ### Selbst-Update
 
-`U` im Menü (oder `-SelbstUpdate`) sucht auf GitHub nach einer neueren Version von `Wartung.ps1` und `Start-Wartung.bat` und installiert sie nach Rückfrage. Bevor die alte Datei ersetzt wird, wird die neue geprüft (vollständiger Download, Versionsnummer, PowerShell-Syntax, Prüfsumme des eingebetteten Win11Debloat-Pakets); schlägt eine Prüfung fehl, bleibt alles, wie es war. Die alte Datei bleibt als `Wartung.ps1.bak` erhalten. Einmal am Tag schaut das Menü still nach und zeigt eine Zeile, wenn es etwas Neues gibt (abschaltbar unter `E`, Punkt 5). In einem Git-Klon verweist es nur auf `git pull`. Versionen vor 2026-12-17.2 haben noch kein Selbst-Update: einmal von Hand neu herunterladen.
+`U` im Menü (oder `-SelbstUpdate`) sucht auf GitHub nach einer neueren Version von `Wartung.ps1` und `Start-Wartung.bat` und installiert sie nach Rückfrage. Bevor die alte Datei ersetzt wird, wird die neue geprüft (vollständiger Download, Versionsnummer, PowerShell-Syntax); schlägt eine Prüfung fehl, bleibt alles, wie es war. Die alte Datei bleibt als `Wartung.ps1.bak` erhalten. Einmal am Tag schaut das Menü still nach und zeigt eine Zeile, wenn es etwas Neues gibt (abschaltbar unter `E`, Punkt 5). In einem Git-Klon verweist es nur auf `git pull`. Versionen vor 2026-12-17.2 haben noch kein Selbst-Update: einmal von Hand neu herunterladen.
 
 ## Module
 
@@ -336,7 +336,7 @@ Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.j
 ## Wichtig
 
 - Browser-Cache und Akku-Bericht gelten für das Windows-Konto, mit dem die Administrator-Abfrage bestätigt wurde. Wird dort ein anderes Administratorkonto eingetippt, wird dessen Browser-Cache geleert.
-- Den Teil ab der Zeile `###DEBLOAT-PAKET` am Ende von `Wartung.ps1` nicht verändern. Er wird beim Entpacken per SHA-256 geprüft.
+- Das Modul „Windows entrümpeln“ lädt Win11Debloat 2026.12.09 beim Start von GitHub und startet es nur, wenn die SHA-256-Prüfsumme stimmt. Ohne Internet: die offizielle `Win11Debloat.zip` dieses Releases neben `Wartung.ps1` legen; sie wird dann benutzt (gleiche Prüfung).
 - `Wartung.ps1` nur als UTF-8 mit BOM speichern, sonst zeigt Windows PowerShell 5.1 die Umlaute falsch an.
 - Zum Herunterladen von GitHub: grüner Button **Code** > **Download ZIP**, dann ZIP entpacken. Windows markiert heruntergeladene Dateien eventuell als „aus dem Internet“: Rechtsklick auf die ZIP > Eigenschaften > **Zulassen** anhaken, dann erst entpacken.
 
@@ -456,7 +456,7 @@ Das Modul **Treiber-Updates** zeigt zu jedem Update von Windows Update die insta
 
 ## Ähnliche Programme
 
-- [Win11Debloat](https://github.com/Raphire/Win11Debloat): ist hier eingebaut (Modul „Windows entrümpeln“).
+- [Win11Debloat](https://github.com/Raphire/Win11Debloat): wird vom Modul „Windows entrümpeln“ benutzt (bei Bedarf geladen, Prüfsumme fest hinterlegt).
 - [WinUtil (Chris Titus Tech)](https://github.com/ChrisTitusTech/winutil): Programme installieren, Tweaks, Reparaturen, Updates.
 - [Windows-Maintenance-Tool](https://github.com/ios12checker/Windows-Maintenance-Tool): Updates über viele Paketquellen, Wartung.
 - [Driver Store Explorer](https://github.com/lostindark/DriverStoreExplorer): grafisches Programm für den Treiberspeicher, kann alte Treiber markieren und löschen.
@@ -469,9 +469,13 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 
 ## Lizenz
 
-Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
+Eigener Code: MIT-Lizenz, siehe `LICENSE`. Win11Debloat (wird bei Bedarf geladen) steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Version 2026-12-17.5: kürzerer Code)**
+- Windows: Win11Debloat ist nicht mehr in `Wartung.ps1` eingebettet, sondern wird bei Bedarf von GitHub geladen und per SHA-256 geprüft (offline: `Win11Debloat.zip` neben die Datei legen). `Wartung.ps1` ist dadurch etwa 75 % kleiner (814 KB auf rund 200 KB). Ältere Versionen ab .2 können per `U` weiter auf diese Version aktualisieren.
+- Linux: doppelte Auswertung von `lspci` und fehlender Firmware zusammengelegt.
 
 **2026-12-17 (Version 2026-12-17.4: Treiber-Bereinigung überarbeitet)**
 - Windows, Treiber aufräumen: Inventur aller Geräte inkl. nicht angeschlossener; Stufen „wird entfernt“ (Paket ohne Gerät), „nur nach Rückfrage“ (nur nicht angeschlossene Geräte) und „nie“ (in Benutzung, Extension, Microsoft, Drucker, Ausnahmeliste, neueste Version). Familien jetzt nach Anbieter + Klasse + Namensmuster (erkennt AMD-Builds). Exit-Code 3010 zählt als Erfolg, Paketzahl vorher/nachher im Protokoll.
