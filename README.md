@@ -1,6 +1,97 @@
-# PC-Wartung
+# PC Maintenance
 
-*English version below.*
+*Deutsche Version weiter unten.*
+
+Modular maintenance script for Windows 10/11 with a menu, in English or German: restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `Start-Wartung.bat` | Double-click launcher. Starts `Wartung.ps1` and passes on all parameters. |
+| `Wartung.ps1` | The script itself. Requests administrator rights on its own. |
+| `LICENSE` | MIT license for this project. |
+| `THIRD_PARTY_NOTICES.md` | License of the embedded Win11Debloat package. |
+
+## How to use
+
+1. Put `Start-Wartung.bat` and `Wartung.ps1` in the same folder, e.g. on a USB stick.
+2. Double-click `Start-Wartung.bat` and confirm the administrator prompt.
+3. On the first start an info page explains how everything works. Show it again any time with `H` in the menu.
+4. In the menu enter numbers (e.g. `3,6,11`), `S` for the standard run, `E` for settings.
+
+Try it first without changing anything:
+
+```bat
+Start-Wartung.bat -NurAnzeigen
+```
+
+### Language
+
+The language follows Windows: German Windows → German, any other language → English. Change it in the menu under `E` (item 4) or at start:
+
+```bat
+Start-Wartung.bat -Sprache de
+```
+
+The language is also passed on to the Win11Debloat window (its console menu is always English).
+
+### Examples without the menu
+
+```bat
+Start-Wartung.bat -Module Treiber,Winget
+Start-Wartung.bat -NurAnzeigen
+Start-Wartung.bat -Unbeaufsichtigt
+Start-Wartung.bat -AufgabeEinrichten -MitZeitplan
+Start-Wartung.bat -Startmodus Firmware
+```
+
+Parameter names are German: `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = unattended, `-Module` = modules, `-AufgabeEinrichten` = set up scheduled task, `-MitZeitplan` = every 4 weeks, `-Startmodus` = restart mode, `-Sprache` = language. All are described in the header of `Wartung.ps1` (or `Get-Help .\Wartung.ps1 -Full`).
+
+Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Documents\Wartung-Backups`.
+
+## Important
+
+- Do not edit anything below the `###DEBLOAT-PAKET` line at the end of `Wartung.ps1`; it is verified by SHA-256.
+- Save `Wartung.ps1` only as UTF-8 with BOM, otherwise Windows PowerShell 5.1 shows special characters wrongly.
+- Downloading from GitHub: green **Code** button > **Download ZIP**. Windows may mark the file as "from the internet": right-click the ZIP > Properties > tick **Unblock**, then extract.
+
+## Driver cleanup: how it decides
+
+1. All third-party driver packages are read and matched to the devices that currently use them.
+2. Packages with the same original INF, class and provider form a family. The highest version is always kept.
+3. An older version is removed only if **no device** uses it, it is **not a printer/scanner driver** and the version numbers can be compared cleanly.
+4. A driver backup is made before removal. Packages are deleted without `/force`, so Windows refuses if a package is still needed.
+5. In addition, drivers in use that are older than 3 years are listed (information only, nothing is changed).
+
+The **Driver updates** module shows the installed and the new version side by side for each update offered by Windows Update.
+
+## Changing or adding texts
+
+In the code every text is written in German inside `T '...'`. The English version is in the `$enPaare` table at the top of `Wartung.ps1` (one line per text: `'Deutsch', 'English'`). If a line is missing, the German text is shown.
+
+## Similar programs
+
+- [Win11Debloat](https://github.com/Raphire/Win11Debloat): built in here (module "Debloat Windows").
+- [WinUtil (Chris Titus Tech)](https://github.com/ChrisTitusTech/winutil): install programs, tweaks, fixes, updates.
+- [Windows-Maintenance-Tool](https://github.com/ios12checker/Windows-Maintenance-Tool): updates across many package sources, maintenance.
+- [Driver Store Explorer](https://github.com/lostindark/DriverStoreExplorer): graphical tool for the driver store, can select and delete old drivers.
+
+This script combines maintenance, driver care, checks and reports in one menu, without installation, also from a USB stick.
+
+## Credits
+
+Written by **SlayerOfTime154** together with **Claude**, an AI assistant by Anthropic. Commits Claude worked on are marked with `Co-Authored-By: Claude`.
+
+## License
+
+Own code: MIT license, see `LICENSE`. The embedded Win11Debloat keeps its own MIT license, see `THIRD_PARTY_NOTICES.md`.
+
+The change log is in the German section below.
+
+---
+
+# PC Maintenance (Deutsch)
 
 Modulares Wartungsskript für Windows 10/11 mit Menü, auf Deutsch oder Englisch: Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
 
@@ -82,6 +173,10 @@ Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht u
 
 ## Änderungen
 
+**2026-12-17 (Name)**
+- Programmname jetzt „PC Maintenance“ (Menü, Info-Seite, Berichte, Desktop-Verknüpfung, Fenstertitel). README: Englisch zuerst, Deutsch darunter.
+- Sprache wie bisher nach Windows. Datei- und Parameternamen bleiben gleich.
+
 **2026-12-17**
 - Treiber aufräumen: Übersicht je Treiberfamilie (Version, Datum, benutzendes Gerät, Entscheidung). Ältere Versionen, die ein Gerät benutzt, bleiben jetzt sicher erhalten, statt erst beim Löschen zu scheitern.
 - Familien zusätzlich nach Anbieter getrennt; Versionen, die sich nicht vergleichen lassen, werden nicht angefasst.
@@ -109,32 +204,3 @@ Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht u
 - Startoptionen: BCD-Werte `No` werden nicht mehr als „gesetzt“ bzw. „an“ angezeigt.
 - Neustart-Hinweis „Neustart in 10 Sekunden“ erscheint erst nach der Bestätigung.
 - `Start-Wartung.bat`: prüft, ob `Wartung.ps1` daneben liegt, und gibt den Exitcode weiter (nur wenn schon als Administrator gestartet; sonst startet das Skript sich mit Adminrechten neu und der Exitcode geht verloren).
-
----
-
-# PC maintenance (English)
-
-Modular maintenance script for Windows 10/11 with a menu, in German or English: restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
-
-## How to use
-
-1. Put both files (`Start-Wartung.bat`, `Wartung.ps1`) in the same folder, e.g. on a USB stick.
-2. Double-click `Start-Wartung.bat` and confirm the administrator prompt.
-3. On the first start an info page explains how everything works. Show it again any time with `H` in the menu.
-4. In the menu enter numbers (e.g. `3,6,11`), `S` for the standard run, `E` for settings.
-
-The language follows Windows (German Windows → German, anything else → English). Change it in the menu under `E` (item 4) or with `Start-Wartung.bat -Sprache de`. The language is also passed on to the Win11Debloat window (its console menu is always English).
-
-Try it without changing anything first:
-
-```bat
-Start-Wartung.bat -NurAnzeigen
-```
-
-Parameter names are German (e.g. `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = unattended); all are described in the header of `Wartung.ps1`.
-
-Do not edit anything below the `###DEBLOAT-PAKET` line at the end of `Wartung.ps1`; it is verified by SHA-256.
-
-License: MIT (see `LICENSE`). The embedded Win11Debloat keeps its own MIT license (see `THIRD_PARTY_NOTICES.md`).
-
-Written by **SlayerOfTime154** together with **Claude**, an AI assistant by Anthropic.

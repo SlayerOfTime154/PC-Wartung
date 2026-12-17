@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS
-    Modulare PC-Wartung mit Menü, auf Deutsch oder Englisch. Ohne Parameter erscheint das Menü, mit -Module oder -Unbeaufsichtigt läuft es ohne.
-    Modular PC maintenance with a menu, in German or English. Without parameters the menu appears; -Module or -Unbeaufsichtigt run without it.
+    PC Maintenance: modular Windows maintenance with a menu, in English or German. Without parameters the menu appears; -Module or -Unbeaufsichtigt run without it.
+    PC Maintenance: modulare Windows-Wartung mit Menü, auf Englisch oder Deutsch. Ohne Parameter erscheint das Menü, mit -Module oder -Unbeaufsichtigt läuft es ohne.
 
 .DESCRIPTION
     Module (* = Standardlauf):
@@ -133,7 +133,6 @@ $enPaare = @(
     'Die letzte Wartung ist über {0} Tage her.', 'The last maintenance was more than {0} days ago.'
     '{0}: {1}, letzter Neustart vor {2} Tagen', '{0}: {1}, last restart {2} days ago'
     'Keine Warnungen.', 'No warnings.'
-    'Wartung', 'Maintenance'
     'Stand', 'As of'
     'letzter Neustart vor {0} Tagen', 'last restart {0} days ago'
     'Warnungen', 'Warnings'
@@ -381,7 +380,6 @@ $enPaare = @(
     'Sicherungen, Protokolle und letzte Einstellungen von Win11Debloat: {0}', 'Backups, logs and last settings of Win11Debloat: {0}'
     # Ablauf, Menü, Einstellungen, Info
     'Unbekanntes Modul: {0}', 'Unknown module: {0}'
-    'PC-Wartung', 'PC maintenance'
     '  {0}  |  {1} (Build {2})  |  Uptime {3:N1} Tage  |  {4}: {5:N0} GB frei', '  {0}  |  {1} (build {2})  |  uptime {3:N1} days  |  {4}: {5:N0} GB free'
     '  Letzter Lauf: {0}', '  Last run: {0}'
     '  Ausgenommene Laufwerke: {0}', '  Excluded drives: {0}'
@@ -437,7 +435,7 @@ $enPaare = @(
     'Geplante Aufgabe und Verknüpfung einrichten', 'Setting up the scheduled task and shortcut'
     "Aufgabe '{0}' angelegt: startet per Klick UND automatisch alle 4 Wochen (sonntags 12:00).", "Task '{0}' created: starts on click AND automatically every 4 weeks (Sundays 12:00)."
     "Aufgabe '{0}' angelegt: startet nur, wenn du die Verknüpfung anklickst.", "Task '{0}' created: starts only when you click the shortcut."
-    'Wartung starten', 'Start maintenance'
+    'PC Maintenance starten', 'Start PC Maintenance'
     'Desktop-Verknüpfung "{0}" erstellt (startet ohne UAC-Abfrage).', 'Desktop shortcut "{0}" created (starts without a UAC prompt).'
     'Einrichtung fehlgeschlagen: {0}', 'Setup failed: {0}'
     'Fertig. Zum Schließen Enter drücken', 'Done. Press Enter to close'
@@ -469,7 +467,7 @@ $script:AktSprache = Ermittle-Sprache $null
 function Zeige-Info {
     Clear-Host
     if ($script:AktSprache -eq 'en') {
-        Write-Host 'PC maintenance - how it works' -ForegroundColor White
+        Write-Host 'PC Maintenance - how it works' -ForegroundColor White
         @(
             ''
             '  What it does'
@@ -490,7 +488,7 @@ function Zeige-Info {
             '    - [H] shows this page again.'
         ) | ForEach-Object { Write-Host $_ }
     } else {
-        Write-Host 'PC-Wartung - so funktioniert es' -ForegroundColor White
+        Write-Host 'PC Maintenance - so funktioniert es' -ForegroundColor White
         @(
             ''
             '  Was es macht'
@@ -744,7 +742,7 @@ function Schreibe-Bericht($s) {
     $s | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$basis.json" -Encoding UTF8 -ErrorAction Stop
     $e = { param($t) [Net.WebUtility]::HtmlEncode("$t") }
     $h = New-Object System.Text.StringBuilder
-    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:AktSprache)'><head><meta charset='utf-8'><title>$(& $e (T 'Wartung')) $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}</style></head><body>")
+    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:AktSprache)'><head><meta charset='utf-8'><title>PC Maintenance $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}</style></head><body>")
     [void]$h.AppendLine("<h1>$(& $e $s.Computer)</h1><p>$(& $e $s.Windows)<br>$(& $e (T 'Stand')): $(& $e $s.Zeit), $(& $e ((T 'letzter Neustart vor {0} Tagen') -f $s.UptimeTage))</p><h2>$(& $e (T 'Warnungen'))</h2>")
     if (@($s.Warnungen).Count -eq 0) { [void]$h.AppendLine("<p class='ok'>$(& $e (T 'Keine Warnungen.'))</p>") }
     else { [void]$h.AppendLine('<ul>'); foreach ($x in @($s.Warnungen)) { [void]$h.AppendLine("<li class='w'>$(& $e $x)</li>") }; [void]$h.AppendLine('</ul>') }
@@ -1481,7 +1479,7 @@ function Loese-Auswahl($eingabe) {
 }
 
 function Zeige-Kopf {
-    Write-Host (T 'PC-Wartung') -ForegroundColor White
+    Write-Host 'PC Maintenance' -ForegroundColor White
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $frei = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':') -ErrorAction Stop).Free / 1GB
@@ -1641,7 +1639,7 @@ if ($AufgabeEinrichten) {
         if ($MitZeitplan) { Gut ((T "Aufgabe '{0}' angelegt: startet per Klick UND automatisch alle 4 Wochen (sonntags 12:00).") -f $aufgabenName) }
         else { Gut ((T "Aufgabe '{0}' angelegt: startet nur, wenn du die Verknüpfung anklickst.") -f $aufgabenName) }
 
-        $lnkName = T 'Wartung starten'
+        $lnkName = T 'PC Maintenance starten'
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "$lnkName.lnk"))
         $lnk.TargetPath = "$env:SystemRoot\System32\schtasks.exe"
         $lnk.Arguments = "/run /tn `"$aufgabenName`""
