@@ -81,6 +81,33 @@ $ErrorActionPreference = 'Continue'
 #    Fehlt eine Zeile, erscheint der deutsche Text. Platzhalter wie {0} müssen in beiden Fassungen gleich vorkommen.
 # ---------------------------------------------------------------
 $enPaare = @(
+    # Treiber (Übersicht und Updates)
+    'Geräte-Zuordnung nicht lesbar, es wird nur nach Version entschieden: {0}', 'Device mapping not readable, deciding by version only: {0}'
+    '{0} Treiberpakete von Drittanbietern gefunden, {1} davon werden von Geräten benutzt.', '{0} third-party driver packages found, {1} of them are used by devices.'
+    'neueste Version, bleibt', 'newest version, kept'
+    'Drucker/Scanner, bleibt', 'printer/scanner, kept'
+    'von Gerät benutzt, bleibt', 'used by a device, kept'
+    'Version nicht vergleichbar, bleibt', 'version not comparable, kept'
+    'veraltet, würde entfernt', 'outdated, would be removed'
+    'veraltet, wird entfernt', 'outdated, will be removed'
+    '{0} Treiberfamilien mit mehreren Versionen. Übersicht (je Familie oben die neueste):', '{0} driver families with several versions. Overview (newest first in each family):'
+    'Treiber', 'Driver'
+    'Paket', 'Package'
+    'Anbieter', 'Provider'
+    'Datum', 'Date'
+    'Gerät', 'Device'
+    '{0} veraltete Paketversionen, die kein Gerät mehr benutzt.', '{0} outdated package versions that no device uses any more.'
+    'Ältere Versionen sind alle noch in Benutzung oder geschützt, nichts zu entfernen.', 'All older versions are still in use or protected, nothing to remove.'
+    'Benutzte Treiber, die älter als 3 Jahre sind', 'Drivers in use that are older than 3 years'
+    'Keine. Alle benutzten Drittanbieter-Treiber sind jünger als 3 Jahre.', 'None. All third-party drivers in use are less than 3 years old.'
+    '{0} Geräte nutzen einen Treiber älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):', '{0} devices use a driver older than 3 years (often fine, e.g. for chipset drivers):'
+    'Neuere Versionen: Modul "Treiber-Updates" prüft Windows Update; sonst auf der Seite des Geräte-Herstellers nachsehen.', 'Newer versions: the "Driver updates" module checks Windows Update; otherwise look on the device maker''s website.'
+    'Installiert', 'Installed'
+    'Neu', 'New'
+    'Größe', 'Size'
+    '"?" = nicht eindeutig zuzuordnen; Windows wählt beim Installieren selbst das passende Gerät.', '"?" = could not be matched exactly; Windows picks the right device itself when installing.'
+    'Ältere Versionen, von Geräten benutzt: {0}', 'Older versions used by devices:  {0}'
+    'Ältere Versionen, geschützt:        {0}', 'Older versions, protected:        {0}'
     # Start, Hilfsfunktionen
     'Administratorrechte werden angefordert ...', 'Requesting administrator rights ...'
     'Installiere NuGet-Anbieter ...', 'Installing the NuGet provider ...'
@@ -730,7 +757,7 @@ function Schreibe-Bericht($s) {
     return $basis
 }
 
-$script:Zaehler = @{ Entfernt = 0; Behalten = 0; Geister = 0 }
+$script:Zaehler = @{ Entfernt = 0; Behalten = 0; Geister = 0; InBenutzung = 0; Geschuetzt = 0 }
 $script:NeustartEmpfohlen = $false
 $script:Ergebnis = @()
 
@@ -854,7 +881,13 @@ function Modul-Export {
     catch { Hinweis ((T 'Bericht nicht gespeichert: {0}') -f $_.Exception.Message) }
 }
 
+function Ist-Version($v) { try { [void][version]"$v"; return $true } catch { return $false } }
+
 function Modul-Treiber {
+    # Ablauf: 1. Pakete im Treiberspeicher lesen und den benutzenden Geräten zuordnen
+    #         2. Familien bilden (gleiches Original-INF + Klasse + Anbieter), neueste Version bleibt
+    #         3. Ältere Versionen nur entfernen, wenn sie kein Gerät benutzt und es kein Drucker/Scanner ist
+    #         4. Benutzte Treiber, die älter als 3 Jahre sind, zur Info auflisten
     # Drucker-/Scanner-Treiber werden nie angefasst: nach Klasse, Hersteller und tatsächlich installierten Druckertreibern
     $schutzKlassen = 'Printer', 'PrintQueue', 'Image'
     $schutzAnbieter = @('canon', 'hewlett', 'hp inc', 'epson', 'brother', 'lexmark', 'ricoh', 'xerox', 'kyocera', 'konica', 'oki')
@@ -870,25 +903,80 @@ function Modul-Treiber {
         ($druckerInfs -contains (Split-Path $p.OriginalFileName -Leaf).ToLower()) -or
         [bool]($schutzAnbieter | Where-Object { $_ -and "$($p.ProviderName)".ToLower().Contains($_) })
     }
+    $datumFormat = T 'dd.MM.yyyy'
+    $zuDatum = { param($d) if ($d -is [datetime]) { $d.ToString($datumFormat) } elseif ($d) { "$d" } else { '' } }
 
     Unter (T 'Treiberbestand analysieren')
-    $veraltet = @()
+    $plan = @()
+    $benutzt = @{}   # oemNN.inf -> Gerätenamen, die dieses Paket gerade verwenden
+    $geraete = @()
+    try {
+        $geraete = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object { "$($_.InfName)" -match '^oem\d+\.inf$' })
+        foreach ($g in $geraete) {
+            $k = "$($g.InfName)".ToLower()
+            if (-not $benutzt.ContainsKey($k)) { $benutzt[$k] = New-Object System.Collections.Generic.List[string] }
+            if ($g.DeviceName -and -not $benutzt[$k].Contains("$($g.DeviceName)")) { $benutzt[$k].Add("$($g.DeviceName)") }
+        }
+    } catch { Hinweis ((T 'Geräte-Zuordnung nicht lesbar, es wird nur nach Version entschieden: {0}') -f $_.Exception.Message) }
+
     try {
         $pakete = @(Get-WindowsDriver -Online -ErrorAction Stop)
-        Info ((T '{0} Treiberpakete von Drittanbietern gefunden.') -f $pakete.Count)
-        # Gleiches Original-INF und gleiche Klasse = gleiche Treiberfamilie; neueste Version bleibt
-        $kandidaten = @($pakete | Group-Object { '{0}|{1}' -f (Split-Path $_.OriginalFileName -Leaf).ToLower(), $_.ClassName } |
-            Where-Object Count -gt 1 | ForEach-Object {
-                $_.Group | Sort-Object @{ Expression = { ZuVersion $_.Version }; Descending = $true }, @{ Expression = { $_.Date }; Descending = $true } |
-                    Select-Object -Skip 1
-            })
-        $veraltet = @($kandidaten | Where-Object { -not (& $istDrucker $_) })
-        if ($kandidaten.Count -gt $veraltet.Count) { Gut ((T '{0} ältere Drucker-/Scanner-Pakete werden bewusst NICHT entfernt.') -f ($kandidaten.Count - $veraltet.Count)) }
-        if ($veraltet.Count -gt 0) {
-            Hinweis ((T '{0} veraltete Paketversionen (neuere Version ist installiert):') -f $veraltet.Count)
-            Tabelle $veraltet @('Driver', @{ n = 'Original'; e = { Split-Path $_.OriginalFileName -Leaf } }, 'ProviderName', 'ClassName', 'Version', 'Date')
-        } else { Gut (T 'Keine doppelten oder veralteten Paketversionen gefunden.') }
+        $anzBenutzt = @($pakete | Where-Object { $benutzt.ContainsKey("$($_.Driver)".ToLower()) }).Count
+        Info ((T '{0} Treiberpakete von Drittanbietern gefunden, {1} davon werden von Geräten benutzt.') -f $pakete.Count, $anzBenutzt)
+        $familien = @($pakete | Group-Object { '{0}|{1}|{2}' -f (Split-Path $_.OriginalFileName -Leaf).ToLower(), $_.ClassName, "$($_.ProviderName)".ToLower() } | Where-Object Count -gt 1)
+        foreach ($f in $familien) {
+            $vergleichbar = -not ($f.Group | Where-Object { -not (Ist-Version $_.Version) })
+            $sortiert = @($f.Group | Sort-Object @{ Expression = { ZuVersion $_.Version }; Descending = $true }, @{ Expression = { $_.Date }; Descending = $true })
+            $nr = 0
+            foreach ($p in $sortiert) {
+                $nr++
+                $geraet = if ($benutzt.ContainsKey("$($p.Driver)".ToLower())) { ($benutzt["$($p.Driver)".ToLower()] | Select-Object -First 2) -join ', ' } else { '' }
+                $aktion = if (-not $vergleichbar) { 'Version' }
+                          elseif ($nr -eq 1)       { 'Neueste' }
+                          elseif (& $istDrucker $p) { 'Drucker' }
+                          elseif ($geraet)          { 'Benutzt' }
+                          else                      { 'Entfernen' }
+                $plan += [pscustomobject]@{
+                    Familie = Split-Path $p.OriginalFileName -Leaf; Paket = $p.Driver; Anbieter = $p.ProviderName; Klasse = $p.ClassName
+                    Version = $p.Version; Datum = (& $zuDatum $p.Date); Geraet = $geraet; Aktion = $aktion
+                }
+            }
+        }
     } catch { Hinweis ((T 'Treiberanalyse fehlgeschlagen: {0}') -f $_.Exception.Message) }
+
+    $statusText = @{
+        Neueste   = T 'neueste Version, bleibt'
+        Drucker   = T 'Drucker/Scanner, bleibt'
+        Benutzt   = T 'von Gerät benutzt, bleibt'
+        Version   = T 'Version nicht vergleichbar, bleibt'
+        Entfernen = $(if ($NurAnzeigen) { T 'veraltet, würde entfernt' } else { T 'veraltet, wird entfernt' })
+    }
+    $veraltet = @($plan | Where-Object Aktion -eq 'Entfernen')
+    if ($plan.Count -eq 0) { Gut (T 'Keine doppelten oder veralteten Paketversionen gefunden.') }
+    else {
+        Info ((T '{0} Treiberfamilien mit mehreren Versionen. Übersicht (je Familie oben die neueste):') -f @($plan | Select-Object -ExpandProperty Familie -Unique).Count)
+        Tabelle $plan @(
+            @{ n = (T 'Treiber'); e = { $_.Familie } }, @{ n = (T 'Paket'); e = { $_.Paket } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
+            @{ n = 'Version'; e = { $_.Version } }, @{ n = (T 'Datum'); e = { $_.Datum } },
+            @{ n = (T 'Status'); e = { $statusText[$_.Aktion] } }, @{ n = (T 'Gerät'); e = { $_.Geraet } })
+        $script:Zaehler.InBenutzung += @($plan | Where-Object Aktion -eq 'Benutzt').Count
+        $script:Zaehler.Geschuetzt  += @($plan | Where-Object { $_.Aktion -in 'Drucker', 'Version' }).Count
+        if ($veraltet.Count -gt 0) { Hinweis ((T '{0} veraltete Paketversionen, die kein Gerät mehr benutzt.') -f $veraltet.Count) }
+        else { Gut (T 'Ältere Versionen sind alle noch in Benutzung oder geschützt, nichts zu entfernen.') }
+    }
+
+    Unter (T 'Benutzte Treiber, die älter als 3 Jahre sind')
+    $grenze = (Get-Date).AddYears(-3)
+    $alt = @($geraete | Where-Object { $_.DriverDate -is [datetime] -and $_.DriverDate -lt $grenze -and $_.DeviceName } |
+             Sort-Object DriverDate | Select-Object -First 15)
+    if ($alt.Count -eq 0) { Gut (T 'Keine. Alle benutzten Drittanbieter-Treiber sind jünger als 3 Jahre.') }
+    else {
+        Info ((T '{0} Geräte nutzen einen Treiber älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):') -f $alt.Count)
+        Tabelle $alt @(
+            @{ n = (T 'Gerät'); e = { $_.DeviceName } }, @{ n = (T 'Anbieter'); e = { $_.DriverProviderName } },
+            @{ n = 'Version'; e = { $_.DriverVersion } }, @{ n = (T 'Datum'); e = { & $zuDatum $_.DriverDate } }, @{ n = (T 'Paket'); e = { $_.InfName } })
+        Info (T 'Neuere Versionen: Modul "Treiber-Updates" prüft Windows Update; sonst auf der Seite des Geräte-Herstellers nachsehen.')
+    }
 
     Sicher (T 'Geräteprüfung') {
         $fehler = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -eq 'Error' })
@@ -902,10 +990,10 @@ function Modul-Treiber {
     else {
         Modul-TreiberBackup   # schlägt die Sicherung fehl, wird nichts gelöscht
         foreach ($p in $veraltet) {
-            # Ohne /force: Windows verweigert das Löschen, wenn das Paket noch gebraucht wird
-            & pnputil.exe /delete-driver $p.Driver *> $null
-            if ($LASTEXITCODE -eq 0) { Gut ((T '{0} entfernt ({1}, {2}).') -f $p.Driver, $p.ProviderName, $p.Version); $script:Zaehler.Entfernt++ }
-            else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $p.Driver, $LASTEXITCODE); $script:Zaehler.Behalten++ }
+            # Ohne /force: Windows verweigert das Löschen, wenn das Paket doch noch gebraucht wird
+            & pnputil.exe /delete-driver $p.Paket *> $null
+            if ($LASTEXITCODE -eq 0) { Gut ((T '{0} entfernt ({1}, {2}).') -f $p.Paket, $p.Anbieter, $p.Version); $script:Zaehler.Entfernt++ }
+            else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $p.Paket, $LASTEXITCODE); $script:Zaehler.Behalten++ }
         }
     }
 
@@ -931,7 +1019,38 @@ function Installiere-Updates($typ, $name, $spalten) {
     Tabelle $u $spalten
     if (-not $NurAnzeigen) { Install-WindowsUpdate -MicrosoftUpdate -UpdateType $typ -AcceptAll -IgnoreReboot }
 }
-function Modul-TreiberUpdate { Installiere-Updates 'Driver'   (T 'Treiber-Updates') @('Title', 'Size') }
+function Modul-TreiberUpdate {
+    # Zeigt zu jedem angebotenen Treiber-Update, welche Version gerade installiert ist und welche neu kommt.
+    # Die Treiber-Felder (DriverModel, DriverHardwareID, DriverVerDate) liefert Windows Update nur für Treiber;
+    # fehlen sie, bleibt die Spalte leer bzw. "?".
+    Initialize-WUModul
+    $name = T 'Treiber-Updates'
+    $u = @(Get-WindowsUpdate -MicrosoftUpdate -UpdateType Driver -ErrorAction Stop)
+    if ($u.Count -eq 0) { Gut ((T 'Keine {0} verfügbar.') -f $name); return }
+    Hinweis ((T '{0} {1} verfügbar:') -f $u.Count, $name)
+    $inst = @()
+    try { $inst = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object HardWareID) } catch { }
+    $datumFormat = T 'dd.MM.yyyy'
+    $zeilen = foreach ($x in $u) {
+        $neuVer = if ("$($x.Title)" -match '(\d+(\.\d+){1,3})\s*$') { $Matches[1] } else { '' }
+        $neuDat = ''
+        try { if ($x.DriverVerDate) { $neuDat = ([datetime]$x.DriverVerDate).ToString($datumFormat) } } catch { }
+        $hw = "$($x.DriverHardwareID)"
+        $jetzt = if ($hw) { $inst | Where-Object { "$($_.HardWareID)".StartsWith($hw, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1 }
+        [pscustomobject]@{
+            Geraet    = $(if ($x.DriverModel) { "$($x.DriverModel)" } else { "$($x.Title)" })
+            Anbieter  = "$($x.DriverProvider)"
+            Jetzt     = $(if ($jetzt) { '{0} ({1})' -f $jetzt.DriverVersion, $(if ($jetzt.DriverDate -is [datetime]) { $jetzt.DriverDate.ToString($datumFormat) } else { '?' }) } else { '?' })
+            Neu       = ('{0} ({1})' -f $(if ($neuVer) { $neuVer } else { '?' }), $(if ($neuDat) { $neuDat } else { '?' })).Trim()
+            Groesse   = $x.Size
+        }
+    }
+    Tabelle @($zeilen) @(
+        @{ n = (T 'Gerät'); e = { $_.Geraet } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
+        @{ n = (T 'Installiert'); e = { $_.Jetzt } }, @{ n = (T 'Neu'); e = { $_.Neu } }, @{ n = (T 'Größe'); e = { $_.Groesse } })
+    Info (T '"?" = nicht eindeutig zuzuordnen; Windows wählt beim Installieren selbst das passende Gerät.')
+    if (-not $NurAnzeigen) { Install-WindowsUpdate -MicrosoftUpdate -UpdateType Driver -AcceptAll -IgnoreReboot }
+}
 function Modul-WinUpdate     { Installiere-Updates 'Software' (T 'Windows-Updates') @('KB', 'Title', 'Size') }
 
 function Modul-Winget {
@@ -1457,7 +1576,7 @@ function Zeige-Menue {
 }
 
 function Starte-Auswahl($ids) {
-    $script:Zaehler = @{ Entfernt = 0; Behalten = 0; Geister = 0 }
+    $script:Zaehler = @{ Entfernt = 0; Behalten = 0; Geister = 0; InBenutzung = 0; Geschuetzt = 0 }
     $script:Ergebnis = @()
     $auswahl = @($script:Registry | Where-Object { (@($ids) -contains $_.Id) -and -not ($_.Interaktiv -and $Unbeaufsichtigt) })
     $nr = 0
@@ -1487,6 +1606,8 @@ function Zeige-Zusammenfassung {
     if ($script:Ergebnis | Where-Object { $_.Id -eq 'Treiber' }) {
         Info ((T 'Alte Treiberpakete entfernt:       {0}') -f $script:Zaehler.Entfernt)
         Info ((T 'Pakete in Benutzung (behalten):    {0}') -f $script:Zaehler.Behalten)
+        Info ((T 'Ältere Versionen, von Geräten benutzt: {0}') -f $script:Zaehler.InBenutzung)
+        Info ((T 'Ältere Versionen, geschützt:        {0}') -f $script:Zaehler.Geschuetzt)
         if ($GeisterEntfernen) { Info ((T 'Geister-Einträge entfernt:         {0}') -f $script:Zaehler.Geister) }
     }
     if ($script:Ergebnis | Where-Object { $_.Status -eq 'Fehler' }) { Hinweis (T 'Mindestens ein Modul ist fehlgeschlagen (Details im Protokoll).') }

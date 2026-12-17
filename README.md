@@ -53,7 +53,32 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 
 Im Code steht jeder Text auf Deutsch in `T '...'`. Die englische Fassung steht in der Tabelle `$enPaare` am Anfang von `Wartung.ps1` (eine Zeile pro Text: `'Deutsch', 'English'`). Fehlt eine Zeile, erscheint der deutsche Text.
 
+## Treiber aufräumen: so wird entschieden
+
+1. Alle Treiberpakete von Drittanbietern werden gelesen und den Geräten zugeordnet, die sie gerade benutzen.
+2. Pakete mit gleichem Original-INF, gleicher Klasse und gleichem Anbieter bilden eine Familie. Die höchste Version bleibt immer.
+3. Eine ältere Version wird nur entfernt, wenn **kein Gerät** sie benutzt, sie **kein Drucker-/Scanner-Treiber** ist und sich die Versionsnummern sauber vergleichen lassen.
+4. Vor dem Entfernen wird eine Treiber-Sicherung angelegt. Gelöscht wird ohne `/force`, Windows verweigert also das Löschen, wenn ein Paket doch noch gebraucht wird.
+5. Zusätzlich listet das Modul benutzte Treiber auf, die älter als 3 Jahre sind (nur zur Info, nichts wird geändert).
+
+Das Modul **Treiber-Updates** zeigt zu jedem Update von Windows Update die installierte und die neue Version nebeneinander.
+
+## Ähnliche Programme
+
+- [Win11Debloat](https://github.com/Raphire/Win11Debloat): ist hier eingebaut (Modul „Windows entrümpeln“).
+- [WinUtil (Chris Titus Tech)](https://github.com/ChrisTitusTech/winutil): Programme installieren, Tweaks, Reparaturen, Updates.
+- [Windows-Maintenance-Tool](https://github.com/ios12checker/Windows-Maintenance-Tool): Updates über viele Paketquellen, Wartung.
+- [Driver Store Explorer](https://github.com/lostindark/DriverStoreExplorer): grafisches Programm für den Treiberspeicher, kann alte Treiber markieren und löschen.
+
+Dieses Skript bündelt Wartung, Treiber-Pflege, Prüfungen und Berichte in einem Menü, ohne Installation, auch vom USB-Stick.
+
 ## Änderungen
+
+**2026-12-17**
+- Treiber aufräumen: Übersicht je Treiberfamilie (Version, Datum, benutzendes Gerät, Entscheidung). Ältere Versionen, die ein Gerät benutzt, bleiben jetzt sicher erhalten, statt erst beim Löschen zu scheitern.
+- Familien zusätzlich nach Anbieter getrennt; Versionen, die sich nicht vergleichen lassen, werden nicht angefasst.
+- Neue Liste: benutzte Treiber älter als 3 Jahre.
+- Treiber-Updates: installierte und neue Version nebeneinander.
 
 **2026-12-15 (Prüfung)**
 - Sprachwahl unter `E` und gespeicherte Sprache wirken jetzt wirklich (vorher galt immer nur die Windows-Sprache bzw. `-Sprache`).
