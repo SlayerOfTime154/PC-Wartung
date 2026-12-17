@@ -82,7 +82,7 @@ param(
 )
 
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2026-12-17.2'
+$script:Version = '2026-12-17.3'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -336,7 +336,6 @@ $enPaare = @(
     'Windows entrümpeln', 'Debloat Windows'
     'Win11Debloat: Apps, Telemetrie, Werbung', 'Win11Debloat: apps, telemetry, ads'
     'Neustart-Optionen', 'Restart options'
-    'Safe Mode, UEFI/BIOS, erweiterte Startoptionen', 'Safe mode, UEFI/BIOS, advanced startup'
     # Module
     'Übersprungen (Nur anzeigen).', 'Skipped (show only).'
     'Vor Wartung', 'Before maintenance'
@@ -507,6 +506,14 @@ $enPaare = @(
     '  [6] Startprotokoll ein/aus             schreibt die geladenen Treiber nach %windir%\ntbtlog.txt', '  [6] Boot log on/off                    writes the loaded drivers to %windir%\ntbtlog.txt'
     '  [7] Altes F8-Bootmenü ein/aus', '  [7] Legacy F8 boot menu on/off'
     '  [8] Normal starten                     Startflags (Safe Mode, Startprotokoll) entfernen + Neustart', '  [8] Boot normally                      remove boot flags (safe mode, boot log) + restart'
+    '  [9] Einmalig anderes System starten    z. B. SteamOS oder Linux auf einer zweiten SSD', '  [9] Boot another system once          e.g. SteamOS or Linux on a second SSD'
+    'Kein anderes System im UEFI gefunden (nur UEFI-Systeme; die zweite SSD muss eingebaut sein).', 'No other system found in UEFI (UEFI systems only; the second SSD must be installed).'
+    'Alternative: beim Einschalten das Bootmenü der Hauptplatine öffnen (oft F8, F11 oder F12).', 'Alternative: open the motherboard boot menu at power-on (often F8, F11 or F12).'
+    'bcdedit meldet Code {0}. Bootmenü der Hauptplatine benutzen (oft F8, F11 oder F12).', 'bcdedit reports code {0}. Use the motherboard boot menu (often F8, F11 or F12).'
+    'Nur der nächste Start geht nach "{0}". Danach startet wieder Windows.', 'Only the next boot goes to "{0}". After that Windows starts again.'
+    'Tipp bei Dual-Boot mit Linux/SteamOS: Geht die Uhr in Windows danach falsch, hilft (als Administrator): reg add HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f', 'Tip for dual boot with Linux/SteamOS: if the Windows clock is wrong afterwards, run (as administrator): reg add HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f'
+    'Neustart in "{0}"', 'Restart into "{0}"'
+    'Safe Mode, UEFI/BIOS, anderes System', 'Safe mode, UEFI/BIOS, other system'
     '  [0] Zurück', '  [0] Back'
     'Auswahl', 'Choice'
     # Debloat
@@ -975,7 +982,7 @@ $script:Registry = @(
     @('Akku',          'Akku-Bericht',             'Akku-Zustand und Windows-Akkubericht (Laptops)', $false),
     @('Speichertest',  'Speichertest',             'Arbeitsspeicher mit Windows-Speicherdiagnose prüfen', $false, $true),
     @('Debloat',       'Windows entrümpeln',       'Win11Debloat: Apps, Telemetrie, Werbung',      $false, $true),
-    @('Startoptionen', 'Neustart-Optionen',        'Safe Mode, UEFI/BIOS, erweiterte Startoptionen', $false, $true)
+    @('Startoptionen', 'Neustart-Optionen',        'Safe Mode, UEFI/BIOS, anderes System', $false, $true)
 ) | ForEach-Object {
     [pscustomobject]@{ Id = $_[0]; Name = $_[1]; Info = $_[2]; Standard = [bool]$_[3]; Interaktiv = [bool]$_[4]; Funktion = "Modul-$($_[0])" }
 }
@@ -2005,6 +2012,45 @@ function Modul-Debloat {
     }
 }
 
+function Hole-Firmwareeintraege {
+    # Liefert die UEFI-Booteinträge (ohne Windows selbst, USB, Netzwerk, Shell) aus bcdedit /enum firmware.
+    $ausgabe = (bcdedit /enum firmware | Out-String) -replace "`r", ''
+    $liste = @()
+    foreach ($block in ($ausgabe -split "\n\s*\n")) {
+        $zeilen = @($block -split "\n" | Where-Object { $_.Trim() })
+        $i = 0; while ($i -lt $zeilen.Count -and $zeilen[$i] -notmatch '^-{3,}') { $i++ }
+        if ($i + 1 -ge $zeilen.Count) { continue }
+        if ($zeilen[$i + 1] -notmatch '(\{[0-9a-fA-F-]{36}\})') { continue }
+        $guid = $Matches[1]
+        $name = $null
+        foreach ($z in $zeilen) { if ($z -match '^(description|beschreibung)\s+(.+)$') { $name = $Matches[2].Trim(); break } }
+        if (-not $name) { continue }
+        if ($name -match '(?i)windows boot manager|windows-start-manager|usb|pxe|network|netzwerk|ipv4|ipv6|shell|cd-?rom|dvd') { continue }
+        $liste += [pscustomobject]@{ Guid = $guid; Name = $name }
+    }
+    return ,$liste
+}
+
+function Starte-AnderesSystem {
+    $eintraege = Hole-Firmwareeintraege
+    if ($eintraege.Count -eq 0) {
+        Hinweis (T 'Kein anderes System im UEFI gefunden (nur UEFI-Systeme; die zweite SSD muss eingebaut sein).')
+        Info (T 'Alternative: beim Einschalten das Bootmenü der Hauptplatine öffnen (oft F8, F11 oder F12).')
+        return
+    }
+    $n = 0
+    foreach ($e in $eintraege) { $n++; Write-Host ("  [{0}] {1}" -f $n, $e.Name) }
+    Write-Host (T '  [0] Zurück')
+    $wahl = Read-Host (T 'Auswahl')
+    if ($wahl -notmatch '^\d+$' -or [int]$wahl -lt 1 -or [int]$wahl -gt $eintraege.Count) { return }
+    $ziel = $eintraege[[int]$wahl - 1]
+    & bcdedit /set '{fwbootmgr}' bootsequence $ziel.Guid | Out-Null
+    if ($LASTEXITCODE -ne 0) { Hinweis ((T 'bcdedit meldet Code {0}. Bootmenü der Hauptplatine benutzen (oft F8, F11 oder F12).') -f $LASTEXITCODE); return }
+    Gut ((T 'Nur der nächste Start geht nach "{0}". Danach startet wieder Windows.') -f $ziel.Name)
+    Info (T 'Tipp bei Dual-Boot mit Linux/SteamOS: Geht die Uhr in Windows danach falsch, hilft (als Administrator): reg add HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f')
+    Starte-Neu @('/r') ((T 'Neustart in "{0}"') -f $ziel.Name)
+}
+
 function Modul-Startoptionen {
     if ($Unbeaufsichtigt) { Hinweis (T 'Nur interaktiv verfügbar.'); return }
     $sf = Get-BcdValue 'safeboot'
@@ -2022,6 +2068,7 @@ function Modul-Startoptionen {
     Write-Host (T '  [6] Startprotokoll ein/aus             schreibt die geladenen Treiber nach %windir%\ntbtlog.txt')
     Write-Host (T '  [7] Altes F8-Bootmenü ein/aus')
     Write-Host (T '  [8] Normal starten                     Startflags (Safe Mode, Startprotokoll) entfernen + Neustart')
+    Write-Host (T '  [9] Einmalig anderes System starten    z. B. SteamOS oder Linux auf einer zweiten SSD')
     Write-Host (T '  [0] Zurück')
     switch (Read-Host (T 'Auswahl')) {
         '1' { Fuehre-Startmodus 'SafeMinimal' }
@@ -2032,6 +2079,7 @@ function Modul-Startoptionen {
         '6' { Schalte-Bootlog }
         '7' { Schalte-F8Menue }
         '8' { Fuehre-Startmodus 'Normal' }
+        '9' { Starte-AnderesSystem }
     }
 }
 

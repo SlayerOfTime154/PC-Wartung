@@ -8,7 +8,7 @@ Companion to the Windows version (Wartung.ps1) in the same repository. Same idea
 Needs only Python 3.6+ (standard library). Package systems: apt (Debian, Ubuntu, Mint, Pop!_OS), dnf (Fedora,
 RHEL, Alma, Rocky), zypper (openSUSE, SLES), pacman (Arch, Manjaro, EndeavourOS), apk (Alpine), xbps (Void),
 eopkg (Solus), rpm-ostree (Fedora Silverblue/Kinoite/Bazzite), transactional-update (openSUSE MicroOS/Aeon),
-SteamOS 3 (Steam Deck; system updates through steamos-update).
+SteamOS 3 (Steam Deck, Steam Machine or a PC; system updates through steamos-update).
 NixOS and Gentoo are detected; there the program shows the update commands instead of running them.
 Works with and without systemd (cron instead of a timer, dmesg instead of the journal) and with sudo or doas.
 Optional tools are used when installed: flatpak, snap, fwupdmgr, smartctl, timeshift, snapper,
@@ -44,7 +44,7 @@ import time
 import urllib.request
 import zipfile
 
-VERSION = '2026-12-17.2'   # date.number; the self-update compares it with the version on GitHub
+VERSION = '2026-12-17.3'   # date.number; the self-update compares it with the version on GitHub
 REPO_RAW = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 LANG = 'en'
 
@@ -824,6 +824,8 @@ def security_rows():
                     pass
         if state is True:
             add(sb, 'Gruen', t('an', 'on'))
+        elif state is False and is_steamos():
+            add(sb, 'Grau', t('aus (für SteamOS auf einem PC nötig)', 'off (needed for SteamOS on a PC)'))
         elif state is False:
             add(sb, 'Gelb', t('aus', 'off'))
         else:
@@ -1203,9 +1205,9 @@ def mod_repair():
            'Helps when updates hang or stop with errors. Installed programs stay.'))
     if pm == 'steamos':
         info(t('SteamOS hat keine Paketverwaltung zum Reparieren. Hängt ein Update: Neustart, dann in Steam erneut nach Updates suchen. '
-               'Im Notfall: Wiederherstellungsabbild von Valve (help.steampowered.com, "Steam Deck Recovery").',
+               'Im Notfall: Wiederherstellungsabbild von Valve mit "Repair SteamOS" (help.steampowered.com, "SteamOS Installation and Repair").',
                'SteamOS has no package management to repair. If an update hangs: restart, then check for updates again in Steam. '
-               'In an emergency: Valve\'s recovery image (help.steampowered.com, "Steam Deck Recovery").'))
+               'In an emergency: Valve\'s recovery image with "Repair SteamOS" (help.steampowered.com, "SteamOS Installation and Repair").'))
         return
     if pm == 'apt':
         rc, o = run(['dpkg', '--audit'], show=True)
@@ -1501,7 +1503,12 @@ def mod_drivers():
         ok(t('Alle wichtigen Geräte haben einen Treiber.', 'All important devices have a driver.'))
     for name, drv in gpus:
         info(t('Grafik: {0} - Treiber: {1}', 'Graphics: {0} - driver: {1}').format(name, drv or '-'))
-        if drv == 'nouveau' and 'NVIDIA' in name.upper():
+        if 'NVIDIA' in name.upper() and is_steamos():
+            note(t('SteamOS mit NVIDIA-Grafik: Valve unterstützt das (Stand Ende 2026) nicht offiziell, nur AMD. Spiele können ruckeln oder nicht starten. '
+                   'Für NVIDIA ist z. B. Bazzite gedacht (wird von diesem Programm ebenfalls unterstützt).',
+                   'SteamOS with NVIDIA graphics: Valve does not officially support it (as of late 2026), only AMD. Games may stutter or not start. '
+                   'Bazzite, for example, is made for NVIDIA (also supported by this program).'))
+        elif drv == 'nouveau' and 'NVIDIA' in name.upper():
             info(t('Der freie nouveau-Treiber ist aktiv. Für Spiele und volle Leistung den NVIDIA-Treiber der Distribution installieren.',
                    'The free nouveau driver is active. For games and full performance install the distribution\'s NVIDIA driver.'))
 
@@ -1513,7 +1520,10 @@ def mod_drivers():
     fw = sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
     for f in fw:
         note(t('Firmware fehlt: {0}', 'Firmware missing: {0}').format(f))
-    if fw:
+    if fw and is_steamos():
+        info(t('Firmware kommt bei SteamOS mit den Systemupdates. Gerät in Valves SteamOS-GitHub melden (github.com/ValveSoftware/SteamOS), wenn es so bleibt.',
+               'On SteamOS firmware comes with the system updates. Report the device on Valve\'s SteamOS GitHub (github.com/ValveSoftware/SteamOS) if it stays like this.'))
+    elif fw:
         info(t('Meist hilft das Firmware-Paket der Distribution: linux-firmware (Arch, Fedora, Ubuntu, Alpine), firmware-linux-nonfree (Debian), kernel-firmware-* (openSUSE).',
                'Usually the distribution\'s firmware package helps: linux-firmware (Arch, Fedora, Ubuntu, Alpine), firmware-linux-nonfree (Debian), kernel-firmware-* (openSUSE).'))
     elif k.strip():
@@ -2283,12 +2293,50 @@ def mod_memtest():
             note(t('memtester meldet Code {0}. Bei Fehlern mit Memtest86+ gründlich nachprüfen.', 'memtester reports code {0}. If there are errors, check thoroughly with Memtest86+.').format(rc))
 
 
+def boot_entries():
+    """UEFI boot entries other than the running system: [(number, name)]."""
+    if not (os.path.isdir('/sys/firmware/efi') and which('efibootmgr')):
+        return []
+    rc, o = run(['efibootmgr'], errors=False)
+    cur = re.search(r'^BootCurrent:\s*([0-9A-Fa-f]{4})', o, re.M)
+    res = []
+    for m in re.finditer(r'^Boot([0-9A-Fa-f]{4})\*?\s+([^\t\n]+)', o, re.M):
+        num, name = m.group(1), m.group(2).strip()
+        name = re.split(r'\s+(?:HD|PciRoot|VenHw|BBS|FvVol|MAC|Uri)\(', name)[0].strip()
+        if (cur and num == cur.group(1)) or re.search(r'USB|PXE|Network|Netzwerk|EFI Shell|UEFI OS', name, re.I):
+            continue
+        res.append((num, name))
+    return res
+
+
 def mod_bootoptions():
     efi = os.path.isdir('/sys/firmware/efi')
+    others = boot_entries()
     _w(t('  [1] UEFI/BIOS-Einstellungen beim nächsten Start öffnen', '  [1] Open the UEFI/BIOS settings at the next start') + ('' if efi else t(' (nicht verfügbar, kein UEFI)', ' (not available, no UEFI)')))
     _w(t('  [2] Normal neu starten', '  [2] Restart normally'))
+    if others:
+        _w(t('  [3] Einmalig in ein anderes System neu starten (z. B. Windows auf der anderen SSD)', '  [3] Restart once into another system (e.g. Windows on the other SSD)'))
     _w(t('  [0] Zurück', '  [0] Back'))
+    if any('windows' in n.lower() for _, n in others):
+        info(t('Dual-Boot mit Windows: Geht die Uhr nach dem Wechsel eine Stunde falsch, in Windows als Administrator einmal ausführen: '
+               'reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f',
+               'Dual boot with Windows: if the clock is an hour off after switching, run once in Windows as administrator: '
+               'reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f'))
     a = prompt(t('Auswahl:', 'Choice:')).strip()
+    if a == '3' and others:
+        for i, (num, name) in enumerate(others, 1):
+            _w('  [{0}] {1}'.format(i, name))
+        b = prompt(t('Welches System? (Nummer, Enter = abbrechen)', 'Which system? (number, Enter = cancel)')).strip()
+        if b.isdigit() and 1 <= int(b) <= len(others):
+            num, name = others[int(b) - 1]
+            if ask(t('Jetzt einmalig in "{0}" neu starten? Danach startet wieder das gewohnte System.', 'Restart once into "{0}" now? Afterwards the usual system starts again.').format(name)):
+                rc, o = run(['efibootmgr', '--bootnext', num])
+                if rc != 0:
+                    note(t('efibootmgr meldet Code {0}: {1}', 'efibootmgr reports code {0}: {1}').format(rc, o.strip()[-200:]))
+                    return
+                close_log()
+                subprocess.call(['systemctl', 'reboot'])
+        return
     if a == '1' and efi:
         if ask(t('Jetzt neu starten und die UEFI/BIOS-Einstellungen öffnen?', 'Restart now and open the UEFI/BIOS settings?')):
             close_log()
@@ -2325,7 +2373,7 @@ MODULES = [
     ('Inventar', ('Hardware-Inventar', 'Hardware inventory'), ('Gerät, BIOS, CPU, RAM-Riegel, GPU, Datenträger', 'Device, BIOS, CPU, RAM sticks, GPU, disks'), False, False, mod_inventory),
     ('Akku', ('Akku-Bericht', 'Battery report'), ('Akku-Zustand (Laptops)', 'Battery health (laptops)'), False, False, mod_battery),
     ('Speichertest', ('Speichertest', 'Memory test'), ('Memtest86+ / memtester', 'Memtest86+ / memtester'), False, True, mod_memtest),
-    ('Startoptionen', ('Neustart-Optionen', 'Restart options'), ('UEFI/BIOS-Einstellungen, Neustart', 'UEFI/BIOS settings, restart'), False, True, mod_bootoptions),
+    ('Startoptionen', ('Neustart-Optionen', 'Restart options'), ('UEFI/BIOS, Neustart, anderes System', 'UEFI/BIOS, restart, other system'), False, True, mod_bootoptions),
 ]
 
 
@@ -2709,8 +2757,8 @@ def main(argv=None):
         name = os.path.basename(tool)
         print(t('Administratorrechte werden angefordert ({0}) ...', 'Requesting administrator rights ({0}) ...').format(name))
         if is_steamos():
-            print(t('Steam Deck: sudo braucht ein Passwort für den Benutzer "deck". Noch keins gesetzt? Im Terminal (Konsole) einmal: passwd',
-                    'Steam Deck: sudo needs a password for the user "deck". None set yet? Run once in the terminal (Konsole): passwd'))
+            print(t('SteamOS: sudo braucht ein Passwort für den Benutzer "{0}". Noch keins gesetzt? Im Terminal (Konsole) einmal: passwd',
+                    'SteamOS: sudo needs a password for the user "{0}". None set yet? Run once in the terminal (Konsole): passwd').format(S.user.pw_name))
         extra = [] if S.args.lang else ['--lang', LANG]
         # doas does not pass on SUDO_USER, so the real user goes along as PCM_USER
         pre = [name, '--'] if name == 'sudo' else [name, 'env', 'PCM_USER=' + S.user.pw_name]

@@ -5,7 +5,7 @@
 Modular PC maintenance with a menu, in English or German, for **Windows 10/11** and **Linux**.
 
 - **Windows** (`Wartung.ps1`, PowerShell): restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
-- **Linux** (`linux/`, Python 3): the same ideas for practically every distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck); NixOS and Gentoo in display mode. See [Linux version](#linux-version).
+- **Linux** (`linux/`, Python 3): the same ideas for practically every distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck, Steam Machine or your own PC); NixOS and Gentoo in display mode. See [Linux version](#linux-version).
 
 ## Files
 
@@ -93,7 +93,7 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 | Battery report (`Akku`) | Battery health (design vs. full charge capacity) and the Windows battery report (laptops only) |
 | Memory test (`Speichertest`), interactive | Opens Windows Memory Diagnostic |
 | Debloat (`Debloat`), interactive | Win11Debloat |
-| Restart options (`Startoptionen`), interactive | Safe mode, UEFI/BIOS, advanced startup |
+| Restart options (`Startoptionen`), interactive | Safe mode, UEFI/BIOS, advanced startup, boot another system once (e.g. SteamOS on a second SSD) |
 
 Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.json` (last 50 runs). The summary compares free space and notes with the previous run; the HTML report shows the last 10 runs.
 
@@ -131,7 +131,7 @@ The **Driver updates** module shows the installed and the new version side by si
 | transactional-update | openSUSE MicroOS, Aeon, Kalpa | prepares a new snapshot, active after restart |
 | nix | NixOS | shows the command (the system is changed through its configuration) |
 | portage | Gentoo | shows the command (updates are compiled and need decisions) |
-| steamos-update | SteamOS 3 (Steam Deck) | installs after asking, like Settings > System in Steam; active after restart |
+| steamos-update | SteamOS 3 (Steam Deck, Steam Machine, PC) | installs after asking, like Settings > System in Steam; active after restart |
 
 It also works without systemd (Alpine, Void, Devuan, Artix, Gentoo with OpenRC): kernel messages from `dmesg` instead of the journal, services from OpenRC or runit, the monthly run via cron. Administrator rights come from `sudo` or `doas`.
 
@@ -170,7 +170,7 @@ It asks for administrator rights itself (sudo or doas). Always start it with `sh
 | Hardware inventory (`Inventar`) | Device, BIOS, CPU, RAM sticks, GPU, disks |
 | Battery report (`Akku`) | Design vs. current capacity, charge cycles (laptops) |
 | Memory test (`Speichertest`), interactive | Memtest86+ in the boot menu, or a quick test with memtester |
-| Restart options (`Startoptionen`), interactive | Restart into the UEFI/BIOS settings, normal restart |
+| Restart options (`Startoptionen`), interactive | Restart into the UEFI/BIOS settings, normal restart, restart once into another system (e.g. Windows on the other SSD) |
 
 Optional tools are used when installed and otherwise named with the package to install: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
@@ -182,14 +182,26 @@ Optional tools are used when installed and otherwise named with the package to i
 - `--dry-run` still reloads the package lists (e.g. `apt-get update`) so that it can show available updates. It installs and deletes nothing.
 - If Python 3 is missing, the starter shows the install command for the common distributions.
 
-### Steam Deck (SteamOS)
+### SteamOS (Steam Deck, Steam Machine or PC)
 
 1. Switch to Desktop mode (Steam button > Power > Switch to Desktop).
-2. Set a password for the user `deck` once, if you have not done so: open Konsole and type `passwd`. Without it `sudo` does not work.
+2. Set a password for your user (on the Steam Deck: `deck`) once, if you have not done so: open Konsole and type `passwd`. Without it `sudo` does not work.
 3. Download the ZIP from GitHub, unpack it, then in Konsole: `sh ~/Downloads/PC-Wartung-main/linux/start-pc-maintenance.sh`
 4. Optional: `--install-shortcut` puts "PC Maintenance" into the application menu.
 
 SteamOS is a read-only system image that Valve replaces as a whole. The program therefore does not touch pacman there: system updates go through `steamos-update` (the same as in Steam), apps through Flatpak. It also shows whether the write protection (`steamos-readonly`) is on.
+
+### SteamOS on your own PC (second SSD, dual boot with Windows)
+
+Status when this was written (Valve FAQ, December 2026): SteamOS for your own PC is a **beta**. Valve supports **AMD graphics** only; NVIDIA is not supported yet. With an NVIDIA card, Bazzite is the better choice (also supported by this program). Check Valve's current FAQ before you start.
+
+1. Download the SteamOS recovery image for "Deck/Machine/PC" from Valve (store.steampowered.com/steamos) and write it to a USB stick (on Windows e.g. with Rufus).
+2. Turn **Secure Boot off** in the UEFI/BIOS; SteamOS does not start with it on. Note: some games with anti-cheat on Windows require Secure Boot.
+3. **Important:** the installer option "Wipe Device & Install SteamOS" erases the target drive completely. To be safe, **unplug the Windows SSD** while installing and plug it back in afterwards.
+4. After that you choose the system with the boot menu of the motherboard (often F8, F11 or F12), or with this program: Windows `Startoptionen` > [9], Linux/SteamOS `Startoptionen` > [3]. That restarts into the other system once; the next start is the default again.
+5. If the Windows clock is off by one or more hours after using SteamOS: Linux keeps the hardware clock in UTC, Windows in local time. Fix once in Windows as administrator: `reg add HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f`
+
+On SteamOS the program reports an NVIDIA card, shows Secure Boot "off" as expected, and points missing firmware to Valve's SteamOS issue tracker, since firmware only comes with system updates there. Repairs go through the recovery stick ("Repair SteamOS").
 
 ## Changing or adding texts
 
@@ -221,7 +233,7 @@ The change log is in the German section below.
 Modulare PC-Wartung mit Menü, auf Deutsch oder Englisch, für **Windows 10/11** und **Linux**.
 
 - **Windows** (`Wartung.ps1`, PowerShell): Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
-- **Linux** (`linux/`, Python 3): dieselben Ideen für praktisch jede Distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck); NixOS und Gentoo im Anzeige-Modus. Siehe [Linux-Version](#linux-version-1).
+- **Linux** (`linux/`, Python 3): dieselben Ideen für praktisch jede Distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck, Steam Machine oder eigener PC); NixOS und Gentoo im Anzeige-Modus. Siehe [Linux-Version](#linux-version-1).
 
 ## Dateien
 
@@ -302,7 +314,7 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 | Akku-Bericht (`Akku`) | Akku-Zustand (Nennkapazität gegen aktuelle Kapazität) und der Windows-Akkubericht (nur Laptops) |
 | Speichertest (`Speichertest`), interaktiv | Öffnet die Windows-Speicherdiagnose |
 | Windows entrümpeln (`Debloat`), interaktiv | Win11Debloat |
-| Neustart-Optionen (`Startoptionen`), interaktiv | Abgesicherter Modus, UEFI/BIOS, erweiterte Startoptionen |
+| Neustart-Optionen (`Startoptionen`), interaktiv | Abgesicherter Modus, UEFI/BIOS, erweiterte Startoptionen, einmalig anderes System starten (z. B. SteamOS auf einer zweiten SSD) |
 
 Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.json` gespeichert (die letzten 50). Die Zusammenfassung vergleicht freien Platz und Hinweise mit dem vorigen Lauf, der HTML-Bericht zeigt die letzten 10 Läufe.
 
@@ -330,7 +342,7 @@ Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.j
 | transactional-update | openSUSE MicroOS, Aeon, Kalpa | bereitet einen neuen Snapshot vor, aktiv nach Neustart |
 | nix | NixOS | zeigt den Befehl (das System wird über seine Konfiguration geändert) |
 | portage | Gentoo | zeigt den Befehl (Updates werden kompiliert und brauchen Entscheidungen) |
-| steamos-update | SteamOS 3 (Steam Deck) | installiert nach Rückfrage, wie Einstellungen > System in Steam; aktiv nach Neustart |
+| steamos-update | SteamOS 3 (Steam Deck, Steam Machine, PC) | installiert nach Rückfrage, wie Einstellungen > System in Steam; aktiv nach Neustart |
 
 Es läuft auch ohne systemd (Alpine, Void, Devuan, Artix, Gentoo mit OpenRC): Kernel-Meldungen aus `dmesg` statt Journal, Dienste aus OpenRC oder runit, monatlicher Lauf über cron. Administratorrechte kommen über `sudo` oder `doas`.
 
@@ -369,7 +381,7 @@ Administratorrechte fordert es selbst an (sudo oder doas). Immer mit `sh ...` st
 | Hardware-Inventar (`Inventar`) | Gerät, BIOS, CPU, RAM-Riegel, GPU, Datenträger |
 | Akku-Bericht (`Akku`) | Nennkapazität gegen aktuelle Kapazität, Ladezyklen (Laptops) |
 | Speichertest (`Speichertest`), interaktiv | Memtest86+ im Startmenü oder Kurztest mit memtester |
-| Neustart-Optionen (`Startoptionen`), interaktiv | Neustart in die UEFI/BIOS-Einstellungen, normaler Neustart |
+| Neustart-Optionen (`Startoptionen`), interaktiv | Neustart in die UEFI/BIOS-Einstellungen, normaler Neustart, einmalig in ein anderes System (z. B. Windows auf der anderen SSD) |
 
 Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt das Programm das Paket zum Nachinstallieren: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
@@ -381,14 +393,26 @@ Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt da
 - `--dry-run` lädt trotzdem die Paketlisten neu (z. B. `apt-get update`), damit verfügbare Updates angezeigt werden können. Installiert oder gelöscht wird nichts.
 - Fehlt Python 3, zeigt der Starter den Installationsbefehl für die gängigen Distributionen.
 
-### Steam Deck (SteamOS)
+### SteamOS (Steam Deck, Steam Machine oder PC)
 
 1. In den Desktop-Modus wechseln (Steam-Taste > Ein/Aus > Zum Desktop wechseln).
-2. Einmalig ein Passwort für den Benutzer `deck` setzen, falls noch nicht geschehen: Konsole öffnen und `passwd` eingeben. Ohne Passwort funktioniert `sudo` nicht.
+2. Einmalig ein Passwort für deinen Benutzer (auf dem Steam Deck: `deck`) setzen, falls noch nicht geschehen: Konsole öffnen und `passwd` eingeben. Ohne Passwort funktioniert `sudo` nicht.
 3. ZIP von GitHub herunterladen, entpacken, dann in der Konsole: `sh ~/Downloads/PC-Wartung-main/linux/start-pc-maintenance.sh`
 4. Optional: `--install-shortcut` legt „PC Maintenance“ ins Anwendungsmenü.
 
 SteamOS ist ein schreibgeschütztes Systemabbild, das Valve als Ganzes austauscht. Das Programm fasst dort deshalb kein pacman an: Systemupdates laufen über `steamos-update` (dasselbe wie in Steam), Apps über Flatpak. Es zeigt außerdem an, ob der Schreibschutz (`steamos-readonly`) an ist.
+
+### SteamOS auf dem eigenen PC (zweite SSD, Dual-Boot mit Windows)
+
+Stand beim Schreiben (Valve-FAQ, Dezember 2026): SteamOS für eigene PCs ist eine **Beta**. Valve unterstützt nur **AMD-Grafik**, NVIDIA noch nicht. Mit NVIDIA-Karte ist Bazzite die bessere Wahl (wird von diesem Programm ebenfalls unterstützt). Vor dem Start die aktuelle FAQ von Valve lesen.
+
+1. Das SteamOS-Wiederherstellungsabbild für „Deck/Machine/PC“ bei Valve herunterladen (store.steampowered.com/steamos) und auf einen USB-Stick schreiben (unter Windows z. B. mit Rufus).
+2. Im UEFI/BIOS **Secure Boot ausschalten**; mit Secure Boot startet SteamOS nicht. Achtung: Manche Spiele mit Anti-Cheat unter Windows verlangen Secure Boot.
+3. **Wichtig:** Die Installer-Option „Wipe Device & Install SteamOS“ löscht das Ziellaufwerk komplett. Zur Sicherheit **die Windows-SSD während der Installation abstecken** und danach wieder anschließen.
+4. Danach wählst du das System über das Bootmenü der Hauptplatine (oft F8, F11 oder F12) oder mit diesem Programm: Windows `Startoptionen` > [9], Linux/SteamOS `Startoptionen` > [3]. Das startet einmalig ins andere System; der nächste Start ist wieder der Standard.
+5. Geht die Uhr in Windows nach SteamOS eine oder mehrere Stunden falsch: Linux führt die Hardware-Uhr in UTC, Windows in Ortszeit. Einmalig in Windows als Administrator: `reg add HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation /v RealTimeIsUniversal /t REG_DWORD /d 1 /f`
+
+Unter SteamOS meldet das Programm eine NVIDIA-Karte, zeigt Secure Boot „aus“ als erwartet an und verweist bei fehlender Firmware auf Valves SteamOS-Fehlerliste, weil Firmware dort nur mit den Systemupdates kommt. Reparieren geht über den Wiederherstellungs-Stick („Repair SteamOS“).
 
 ## Texte ändern oder ergänzen
 
@@ -422,6 +446,11 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Version 2026-12-17.3: SteamOS auf eigenem PC, Dual-Boot)**
+- Neu in beiden Versionen: Neustart-Optionen können einmalig in ein anderes installiertes System starten (Windows: `bcdedit /set {fwbootmgr} bootsequence`, Linux: `efibootmgr --bootnext`), z. B. SteamOS auf einer zweiten SSD.
+- Linux unter SteamOS auf einem PC: Hinweis bei NVIDIA-Grafik, Secure Boot „aus“ gilt als erwartet, Firmware-Hinweis passend zu SteamOS, sudo-Hinweis mit dem echten Benutzernamen.
+- README: Anleitung für SteamOS auf einer zweiten SSD mit Warnung vor dem Löschen der Windows-SSD.
 
 **2026-12-17 (Version 2026-12-17.2: Selbst-Update, Fernabfrage, SteamOS)**
 - Neu in beiden Versionen: Selbst-Update über `U` im Menü bzw. `-SelbstUpdate` / `--self-update`, mit Prüfung der neuen Datei und Sicherung der alten als `.bak`; tägliche stille Prüfung beim Start (abschaltbar). Versionsnummer steht jetzt in der Kopfzeile.
