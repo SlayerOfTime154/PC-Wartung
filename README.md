@@ -72,6 +72,10 @@ Das Modul **Treiber-Updates** zeigt zu jedem Update von Windows Update die insta
 
 Dieses Skript bündelt Wartung, Treiber-Pflege, Prüfungen und Berichte in einem Menü, ohne Installation, auch vom USB-Stick.
 
+## Entstehung
+
+Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistenten von Anthropic. Die Commits, an denen Claude mitgearbeitet hat, sind mit `Co-Authored-By: Claude` gekennzeichnet.
+
 ## Lizenz
 
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
@@ -132,3 +136,5 @@ Parameter names are German (e.g. `-NurAnzeigen` = show only, `-Unbeaufsichtigt` 
 Do not edit anything below the `###DEBLOAT-PAKET` line at the end of `Wartung.ps1`; it is verified by SHA-256.
 
 License: MIT (see `LICENSE`). The embedded Win11Debloat keeps its own MIT license (see `THIRD_PARTY_NOTICES.md`).
+
+Written by **SlayerOfTime154** together with **Claude**, an AI assistant by Anthropic.
