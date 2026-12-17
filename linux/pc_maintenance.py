@@ -5,9 +5,13 @@ PC Maintenance for Linux: modular maintenance with a menu, in English or German.
 PC Maintenance für Linux: modulare Wartung mit Menü, auf Englisch oder Deutsch.
 
 Companion to the Windows version (Wartung.ps1) in the same repository. Same ideas, Linux tools.
-Needs only Python 3.6+ (standard library). Works with apt, dnf, zypper and pacman.
+Needs only Python 3.6+ (standard library). Package systems: apt (Debian, Ubuntu, Mint, Pop!_OS), dnf (Fedora,
+RHEL, Alma, Rocky), zypper (openSUSE, SLES), pacman (Arch, Manjaro, EndeavourOS), apk (Alpine), xbps (Void),
+eopkg (Solus), rpm-ostree (Fedora Silverblue/Kinoite/Bazzite), transactional-update (openSUSE MicroOS/Aeon).
+NixOS and Gentoo are detected; there the program shows the update commands instead of running them.
+Works with and without systemd (cron instead of a timer, dmesg instead of the journal) and with sudo or doas.
 Optional tools are used when installed: flatpak, snap, fwupdmgr, smartctl, timeshift, snapper,
-dmidecode, lspci, ufw, firewall-cmd, mokutil, memtester.
+dmidecode, lspci, ufw, firewall-cmd, mokutil, memtester, clamscan, debsums.
 
 Start:  sh start-pc-maintenance.sh            (menu)
         sh start-pc-maintenance.sh --dry-run  (check only, change nothing)
@@ -54,6 +58,7 @@ class S:
     log_path = None
     notes = 0
     reboot = False
+    last_out = []
     results = []
     user = None
     home = ''
@@ -152,10 +157,11 @@ def which(cmd):
     return shutil.which(cmd)
 
 
-def run(cmd, env=None, timeout=None, show=False, indent='     '):
-    """Run a command and capture its output. Returns (exit code, text). 127 = not found, 124 = timeout."""
+def run(cmd, env=None, timeout=None, show=False, indent='     ', errors=True):
+    """Run a command and capture its output. Returns (exit code, text). 127 = not found, 124 = timeout.
+    errors=False drops error output, for commands whose list output is parsed."""
     try:
-        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, timeout=timeout,
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT if errors else subprocess.DEVNULL, env=env, timeout=timeout,
                            universal_newlines=True, encoding='utf-8', errors='replace')
     except FileNotFoundError:
         return 127, ''
@@ -178,9 +184,24 @@ def stream(cmd, env=None):
     except (FileNotFoundError, OSError) as e:
         note(t('Befehl nicht startbar: {0}', 'Command could not be started: {0}').format(e))
         return 127
+    S.last_out = []
     for line in p.stdout:
+        S.last_out.append(line)
         _w('     ' + line.rstrip('\n'))
     return p.wait()
+
+
+SOURCE_ERR = re.compile(r'Could not resolve|Failed to fetch|Failed to retrieve|Temporary failure in name resolution|'
+                        r'Curl error|failed to retrieve|Connection refused|Network is unreachable|could not fetch', re.I)
+
+
+def refresh(cmd, env=None):
+    """Refresh the package sources and say so if that failed (many tools return 0 even then)."""
+    rc = stream(cmd, env=env)
+    if rc != 0 or any(SOURCE_ERR.search(l) for l in S.last_out):
+        note(t('Paketquellen konnten nicht (alle) geladen werden. Internetverbindung und Paketquellen prüfen.',
+               'Package sources could not (all) be loaded. Check the internet connection and the package sources.'))
+    return rc
 
 
 def attached(cmd):
@@ -195,8 +216,11 @@ def attached(cmd):
 
 def as_user(cmd):
     """Prefix a command so that it runs as the real (not root) user."""
-    if os.geteuid() == 0 and S.user.pw_uid != 0 and which('sudo'):
-        return ['sudo', '-u', S.user.pw_name, '-H', '--'] + cmd
+    if os.geteuid() == 0 and S.user.pw_uid != 0:
+        if which('sudo'):
+            return ['sudo', '-u', S.user.pw_name, '-H', '--'] + cmd
+        if which('runuser'):
+            return ['runuser', '-u', S.user.pw_name, '--'] + cmd
     return cmd
 
 
@@ -230,18 +254,22 @@ def find_user():
         return pwd.getpwuid(os.getuid())
 
 
-def documents_dir(home):
+def xdg_dir(home, key, names):
     for line in read(os.path.join(home, '.config', 'user-dirs.dirs')).splitlines():
-        m = re.match(r'\s*XDG_DOCUMENTS_DIR="(.*)"', line)
+        m = re.match(r'\s*XDG_' + key + r'_DIR="(.*)"', line)
         if m:
             p = m.group(1).replace('$HOME', home)
             if os.path.isdir(p):
                 return p
-    for n in ('Documents', 'Dokumente'):
+    for n in names:
         p = os.path.join(home, n)
         if os.path.isdir(p):
             return p
-    return home
+    return None
+
+
+def documents_dir(home):
+    return xdg_dir(home, 'DOCUMENTS', ('Documents', 'Dokumente')) or home
 
 
 def own(path):
@@ -426,7 +454,21 @@ def os_name():
     return os_release().get('PRETTY_NAME') or platform.system()
 
 
+def root_readonly():
+    for line in read('/proc/mounts').splitlines():
+        parts = line.split()
+        if len(parts) > 3 and parts[1] == '/':
+            return 'ro' in parts[3].split(',')
+    return False
+
+
 def pkg_manager():
+    if os.path.exists('/run/ostree-booted') and which('rpm-ostree'):
+        return 'ostree'          # Fedora Silverblue/Kinoite/Bazzite: system image, changes after restart
+    if which('transactional-update') and root_readonly():
+        return 'transactional'   # openSUSE MicroOS/Aeon/Kalpa
+    if os.path.exists('/etc/NIXOS'):
+        return 'nix'
     if which('apt-get') and which('dpkg'):
         return 'apt'
     if which('dnf') or which('dnf5') or which('yum'):
@@ -435,7 +477,25 @@ def pkg_manager():
         return 'zypper'
     if which('pacman'):
         return 'pacman'
+    if which('apk'):
+        return 'apk'
+    if which('xbps-install'):
+        return 'xbps'
+    if which('eopkg'):
+        return 'eopkg'
+    if which('emerge'):
+        return 'portage'
     return None
+
+
+NO_PM = ('Kein unterstütztes Paketsystem gefunden (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree).',
+         'No supported package system found (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree).')
+
+
+def show_list(names, limit=60):
+    info(t('{0} Pakete können aktualisiert werden.', '{0} packages can be updated.').format(len(names)))
+    if names:
+        _w('     ' + ', '.join(names[:limit]) + (' ...' if len(names) > limit else ''))
 
 
 def dnf_cmd():
@@ -524,11 +584,12 @@ def reboot_required():
         if rc == 1:
             return True
     rel = platform.release()
-    if rel and os.path.isdir('/lib/modules') and not os.path.isdir(os.path.join('/lib/modules', rel)):
+    if rel and os.path.isdir('/lib/modules') and os.listdir('/lib/modules') and not os.path.isdir(os.path.join('/lib/modules', rel)):
         return True   # e.g. Arch: running kernel's modules were replaced by an update
     return False
 
 
+PKG_RE = re.compile(r'^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$')
 UNIT_RE = re.compile(r'^[\w@\-.:\\]+\.(service|socket|mount|automount|timer|target|path|scope|slice|swap|device)$')
 
 
@@ -717,14 +778,15 @@ def security_rows():
     elif which('firewall-cmd'):
         rc, o = run(['firewall-cmd', '--state'])
         add(fw, 'Gruen' if o.strip() == 'running' else 'Gelb', t('firewalld läuft', 'firewalld running') if o.strip() == 'running' else t('firewalld läuft nicht', 'firewalld not running'))
-    elif which('nft'):
-        rc, o = run(['nft', 'list', 'ruleset'])
+    else:
+        rc, o = run(['nft', 'list', 'ruleset']) if which('nft') else (1, '')
+        rc2, o2 = run(['iptables', '-S', 'INPUT']) if which('iptables') else (1, '')
         if re.search(r'hook input.*policy drop', o):
             add(fw, 'Gruen', t('nftables-Regeln für eingehende Verbindungen', 'nftables rules for incoming connections'))
+        elif re.search(r'^-P INPUT DROP', o2, re.M):
+            add(fw, 'Gruen', t('iptables-Regeln für eingehende Verbindungen', 'iptables rules for incoming connections'))
         else:
             add(fw, 'Gelb', t('keine Firewall erkannt', 'no firewall detected'))
-    else:
-        add(fw, 'Gelb', t('keine Firewall erkannt', 'no firewall detected'))
 
     sb = 'Secure Boot'
     if not os.path.isdir('/sys/firmware/efi'):
@@ -780,6 +842,10 @@ def security_rows():
     elif pm == 'dnf':
         on = any(run(['systemctl', 'is-enabled', u])[1].strip() == 'enabled' for u in ('dnf-automatic.timer', 'dnf5-automatic.timer', 'dnf-automatic-install.timer'))
         add(au, 'Gruen' if on else 'Gelb', t('dnf-automatic an', 'dnf-automatic on') if on else t('aus (Paket dnf-automatic)', 'off (package dnf-automatic)'))
+    elif pm in ('ostree', 'transactional'):
+        unit = 'rpm-ostreed-automatic.timer' if pm == 'ostree' else 'transactional-update.timer'
+        on = run(['systemctl', 'is-enabled', unit])[1].strip() == 'enabled'
+        add(au, 'Gruen' if on else 'Gelb', (t('an ({0})', 'on ({0})') if on else t('aus ({0})', 'off ({0})')).format(unit))
     else:
         add(au, 'Gelb', t('nicht eingerichtet, regelmäßig selbst aktualisieren', 'not set up, update regularly yourself'))
 
@@ -843,12 +909,11 @@ def mod_snapshot():
 def mod_updates():
     pm = pkg_manager()
     if not pm:
-        note(t('Kein unterstützter Paketmanager gefunden (apt, dnf, zypper, pacman).', 'No supported package manager found (apt, dnf, zypper, pacman).'))
+        note(t(*NO_PM))
         return
     info(t('Paketmanager: {0}', 'Package manager: {0}').format(pm))
     if pm == 'apt':
-        if stream(['apt-get', 'update'], env=apt_env()) != 0:
-            note(t('apt-get update meldet einen Fehler (Internet? Paketquellen?).', 'apt-get update reports an error (internet? package sources?).'))
+        refresh(['apt-get', 'update'], env=apt_env())
         rc, o = run(['apt', 'list', '--upgradable'], env=apt_env())
         pakete = [l.split('/')[0] for l in o.splitlines() if '[' in l and '/' in l]
         info(t('{0} Pakete können aktualisiert werden.', '{0} packages can be updated.').format(len(pakete)))
@@ -860,8 +925,8 @@ def mod_updates():
                      'upgrade', '--with-new-pkgs'], env=apt_env())
     elif pm == 'dnf':
         d = dnf_cmd()
-        rc, o = run([d, '-q', 'check-update', '--refresh'], timeout=900)
-        pakete = [l.split()[0] for l in o.splitlines() if l.strip() and not l.startswith((' ', 'Obsoleting', 'Last metadata')) and len(l.split()) >= 3]
+        rc, o = run([d, '-q', 'check-update', '--refresh'], timeout=900, errors=False)
+        pakete = [l.split()[0] for l in o.splitlines() if rc == 100 and l.strip() and not l.startswith((' ', 'Obsoleting', 'Last metadata')) and len(l.split()) >= 3]
         if rc == 1:
             note(t('{0} check-update meldet einen Fehler.', '{0} check-update reports an error.').format(d))
         info(t('{0} Pakete können aktualisiert werden.', '{0} packages can be updated.').format(len(pakete)))
@@ -871,12 +936,59 @@ def mod_updates():
             return
         rc = stream([d, '-y', 'upgrade'])
     elif pm == 'zypper':
-        stream(['zypper', '--non-interactive', 'refresh'])
+        refresh(['zypper', '--non-interactive', 'refresh'])
         tumbleweed = 'tumbleweed' in os_release().get('ID', '') or 'Tumbleweed' in os_name()
         rc, o = run(['zypper', '--non-interactive', 'list-updates'] + (['--all'] if not tumbleweed else []), show=True)
         if S.args.dry:
             return
         rc = stream(['zypper', '--non-interactive', 'dup' if tumbleweed else 'update', '--auto-agree-with-licenses'])
+    elif pm == 'apk':
+        refresh(['apk', 'update'])
+        rc, o = run(['apk', 'version', '-l', '<'], timeout=300, errors=False)
+        show_list([l.split()[0] for l in o.splitlines() if '<' in l])
+        if S.args.dry:
+            return
+        rc = stream(['apk', 'upgrade'])
+    elif pm == 'xbps':
+        refresh(['xbps-install', '-S'])
+        rc, o = run(['xbps-install', '-Mun'], timeout=300, errors=False)
+        show_list([l.split()[0] for l in o.splitlines() if l.strip()])
+        if S.args.dry:
+            return
+        stream(['xbps-install', '-yu', 'xbps'])   # xbps itself first, as Void recommends
+        rc = stream(['xbps-install', '-yu'])
+    elif pm == 'eopkg':
+        rc, o = run(['eopkg', 'lu'], timeout=600, show=True)
+        if S.args.dry:
+            return
+        rc = stream(['eopkg', 'up', '-y'])
+    elif pm == 'ostree':
+        info(t('Unveränderliches System (rpm-ostree): Das Update wird als neues Systemabbild vorbereitet und gilt nach dem Neustart.',
+               'Immutable system (rpm-ostree): the update is prepared as a new system image and applies after a restart.'))
+        rc, o = run(['rpm-ostree', 'upgrade', '--check'], timeout=900, show=True)
+        if S.args.dry or rc == 77:   # 77 = no update available
+            return
+        rc = stream(['rpm-ostree', 'upgrade'])
+        if rc == 0:
+            S.reboot = True
+    elif pm == 'transactional':
+        info(t('Unveränderliches System (transactional-update): Das Update gilt nach dem Neustart.',
+               'Immutable system (transactional-update): the update applies after a restart.'))
+        run(['zypper', '--non-interactive', 'list-updates'], timeout=600, show=True)
+        if S.args.dry:
+            return
+        rc = stream(['transactional-update', '--non-interactive', 'dup'])
+        if rc == 0:
+            S.reboot = True
+    elif pm == 'nix':
+        run(['nixos-version'], show=True)
+        info(t('NixOS wird über seine Konfiguration aktualisiert. Das Programm ändert sie nicht. Befehl: sudo nixos-rebuild switch --upgrade (mit Flakes: nix flake update, dann nixos-rebuild switch).',
+               'NixOS is updated through its configuration. This program does not change it. Command: sudo nixos-rebuild switch --upgrade (with flakes: nix flake update, then nixos-rebuild switch).'))
+        return
+    elif pm == 'portage':
+        info(t('Gentoo: Updates werden kompiliert und brauchen Entscheidungen, deshalb nur der Befehl: sudo emerge --sync && sudo emerge -auDN @world',
+               'Gentoo: updates are compiled and need decisions, so only the command: sudo emerge --sync && sudo emerge -auDN @world'))
+        return
     else:
         if which('checkupdates'):
             rc, o = run(['checkupdates'], timeout=600, show=True)
@@ -952,13 +1064,19 @@ def installed_kernels(pm):
     if pm == 'pacman':
         rc, o = run(['pacman', '-Q'])
         return [l for l in o.splitlines() if re.match(r'^linux(-lts|-zen|-hardened)?\s', l)]
+    if pm == 'xbps':
+        rc, o = run(['xbps-query', '-l'])
+        return [l.split()[1] for l in o.splitlines() if re.match(r'^ii\s+linux\d', l)]
+    if pm == 'apk':
+        rc, o = run(['apk', 'info'])
+        return [l for l in o.split() if re.match(r'^linux-(lts|virt|edge|rpi)$', l)]
     return []
 
 
 def mod_packages():
     pm = pkg_manager()
     if not pm:
-        note(t('Kein unterstützter Paketmanager gefunden (apt, dnf, zypper, pacman).', 'No supported package manager found (apt, dnf, zypper, pacman).'))
+        note(t(*NO_PM))
         return
     info(t('Laufender Kernel: {0}', 'Running kernel: {0}').format(platform.release()))
     k = installed_kernels(pm)
@@ -981,14 +1099,48 @@ def mod_packages():
             info(t('Alte Kernel entfernt dnf selbst (Einstellung installonly_limit).', 'dnf removes old kernels itself (setting installonly_limit).'))
             return
         rc = stream([d, '-y', 'autoremove'])
-    elif pm == 'zypper':
+    elif pm in ('zypper', 'transactional'):
         run(['zypper', '--non-interactive', 'packages', '--unneeded'], timeout=600, show=True)
         info(t('openSUSE: unbenötigte Pakete werden nur angezeigt. Alte Kernel entfernt zypper selbst (purge-kernels).',
                'openSUSE: unneeded packages are only shown. zypper removes old kernels itself (purge-kernels).'))
         return
+    elif pm == 'xbps':
+        rc, o = run(['xbps-remove', '-on'], errors=False)
+        weg = [l.split()[0] for l in o.splitlines() if l.strip() and PKG_RE.match(l.split()[0]) and not l.startswith(('Name', 'Size'))]
+        info(t('{0} verwaiste Pakete: {1}', '{0} orphaned packages: {1}').format(len(weg), ', '.join(weg[:40])) if weg else t('Keine verwaisten Pakete.', 'No orphaned packages.'))
+        if which('vkpurge'):
+            rc, o = run(['vkpurge', 'list'])
+            alt = [l for l in o.split() if l]
+            if alt:
+                info(t('Alte Kernel: {0}', 'Old kernels: {0}').format(', '.join(alt)))
+        if S.args.dry or not ask(t('Verwaiste Pakete und alte Kernel entfernen?', 'Remove orphaned packages and old kernels?')):
+            return
+        rc = stream(['xbps-remove', '-oy']) if weg else 0
+        if which('vkpurge'):
+            rc = rc or stream(['vkpurge', 'rm', 'all'])
+    elif pm == 'eopkg':
+        if S.args.dry:
+            info(t('Verwaiste Pakete entfernt: eopkg rmo (wird nur ohne --dry-run ausgeführt).', 'Orphaned packages are removed with: eopkg rmo (only without --dry-run).'))
+            return
+        rc = stream(['eopkg', 'rmo', '-y'])
+    elif pm == 'apk':
+        info(t('Alpine entfernt nicht mehr benötigte Pakete bei jedem Update selbst, nichts zu tun.', 'Alpine removes packages that are no longer needed itself with every update, nothing to do.'))
+        return
+    elif pm == 'ostree':
+        run(['rpm-ostree', 'status'], show=True)
+        info(t('rpm-ostree behält das aktuelle und das vorherige Systemabbild (zum Zurückgehen). Nichts zu tun.',
+               'rpm-ostree keeps the current and the previous system image (to go back). Nothing to do.'))
+        return
+    elif pm == 'nix':
+        info(t('Alte NixOS-Generationen belegen Platz, dienen aber zum Zurückgehen. Aufräumen: sudo nix-collect-garbage --delete-older-than 30d',
+               'Old NixOS generations take up space but let you go back. Clean up: sudo nix-collect-garbage --delete-older-than 30d'))
+        return
+    elif pm == 'portage':
+        info(t('Gentoo: überflüssige Pakete mit sudo emerge -a --depclean entfernen (fragt vorher).', 'Gentoo: remove unneeded packages with sudo emerge -a --depclean (asks first).'))
+        return
     else:
-        rc, o = run(['pacman', '-Qdtq'])
-        weg = [l for l in o.split() if l]
+        rc, o = run(['pacman', '-Qdtq'], errors=False)
+        weg = [l for l in o.split() if PKG_RE.match(l)]
         if not weg:
             ok(t('Keine verwaisten Pakete.', 'No orphaned packages.'))
             return
@@ -1005,7 +1157,7 @@ def mod_packages():
 def mod_repair():
     pm = pkg_manager()
     if not pm:
-        note(t('Kein unterstützter Paketmanager gefunden (apt, dnf, zypper, pacman).', 'No supported package manager found (apt, dnf, zypper, pacman).'))
+        note(t(*NO_PM))
         return
     info(t('Hilft, wenn Updates hängen oder mit Fehlern abbrechen. Installierte Programme bleiben erhalten.',
            'Helps when updates hang or stop with errors. Installed programs stay.'))
@@ -1043,6 +1195,22 @@ def mod_repair():
             return
         codes = [stream(['zypper', '--non-interactive', 'clean', '--all']), stream(['zypper', '--non-interactive', 'refresh', '--force']),
                  stream(['zypper', '--non-interactive', 'verify'])]
+    elif pm in ('apk', 'xbps', 'eopkg', 'ostree', 'transactional'):
+        steps = {'apk': [['apk', 'fix'], ['apk', 'update']], 'xbps': [['xbps-pkgdb', '-a'], ['xbps-reconfigure', '-a'], ['xbps-install', '-S']],
+                 'eopkg': [['eopkg', 'rdb', '-y'], ['eopkg', 'ur']], 'ostree': [['rpm-ostree', 'cleanup', '-m'], ['rpm-ostree', 'refresh-md']],
+                 'transactional': [['transactional-update', '--non-interactive', 'cleanup'], ['zypper', '--non-interactive', 'refresh']]}[pm]
+        if S.args.dry:
+            info(t('Würde ausführen: {0}', 'Would run: {0}').format(' ; '.join(' '.join(x) for x in steps)))
+            skipped()
+            return
+        if not ask(t('Paketverwaltung jetzt reparieren ({0})?', 'Repair package management now ({0})?').format(' ; '.join(' '.join(x) for x in steps))):
+            info(t('Nicht repariert.', 'Not repaired.'))
+            return
+        codes = [stream(x) for x in steps]
+    elif pm in ('nix', 'portage'):
+        info(t('Für NixOS und Gentoo gibt es hier keine automatische Reparatur. NixOS: nix-store --verify --repair. Gentoo: emerge --sync, dann emerge -auDN @world.',
+               'There is no automatic repair for NixOS and Gentoo here. NixOS: nix-store --verify --repair. Gentoo: emerge --sync, then emerge -auDN @world.'))
+        return
     else:
         lock = '/var/lib/pacman/db.lck'
         busy = any(p in ('pacman', 'yay', 'paru', 'pamac') for p in process_names())
@@ -1067,6 +1235,185 @@ def mod_repair():
         note(t('Mindestens ein Schritt meldet einen Fehler, Details im Protokoll.', 'At least one step reports an error, details in the log.'))
 
 
+def mod_drivers():
+    sub(t('Geräte ohne Treiber', 'Devices without a driver'))
+    rc, o = run(['lspci', '-k']) if which('lspci') else (127, '')
+    if rc == 127:
+        info(t('lspci fehlt (Paket "pciutils").', 'lspci missing (package "pciutils").'))
+    wichtig = re.compile(r'VGA|3D controller|Display|Network|Ethernet|Wireless|Audio|USB controller|SATA|Non-Volatile|NVMe|Bluetooth', re.I)
+    ohne, gpus = [], []
+    for block in re.split(r'\n(?=\S)', o):
+        if not block.strip():
+            continue
+        first = block.splitlines()[0]
+        m = re.search(r'Kernel driver in use:\s*(\S+)', block)
+        if re.search(r'VGA|3D controller|Display controller', first):
+            gpus.append((first.split(': ', 1)[-1], m.group(1) if m else None))
+        if wichtig.search(first) and not m:
+            ohne.append(first.split(' ', 1)[-1])
+    for d in ohne:
+        note(t('Kein Treiber geladen: {0}', 'No driver loaded: {0}').format(d))
+    if rc == 0 and not ohne:
+        ok(t('Alle wichtigen Geräte haben einen Treiber.', 'All important devices have a driver.'))
+    for name, drv in gpus:
+        info(t('Grafik: {0} - Treiber: {1}', 'Graphics: {0} - driver: {1}').format(name, drv or '-'))
+        if drv == 'nouveau' and 'NVIDIA' in name.upper():
+            info(t('Der freie nouveau-Treiber ist aktiv. Für Spiele und volle Leistung den NVIDIA-Treiber der Distribution installieren.',
+                   'The free nouveau driver is active. For games and full performance install the distribution\'s NVIDIA driver.'))
+
+    sub(t('Fehlende Firmware', 'Missing firmware'))
+    if which('journalctl') and systemd_running():
+        rc, k = run(['journalctl', '-k', '-b', '--no-pager', '-q', '-o', 'cat'], timeout=60)
+    else:
+        rc, k = run(['dmesg'], timeout=60)
+    fw = sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
+    for f in fw:
+        note(t('Firmware fehlt: {0}', 'Firmware missing: {0}').format(f))
+    if fw:
+        info(t('Meist hilft das Firmware-Paket der Distribution: linux-firmware (Arch, Fedora, Ubuntu, Alpine), firmware-linux-nonfree (Debian), kernel-firmware-* (openSUSE).',
+               'Usually the distribution\'s firmware package helps: linux-firmware (Arch, Fedora, Ubuntu, Alpine), firmware-linux-nonfree (Debian), kernel-firmware-* (openSUSE).'))
+    elif k.strip():
+        ok(t('Keine fehlende Firmware gemeldet.', 'No missing firmware reported.'))
+    else:
+        info(t('Kernel-Meldungen nicht lesbar.', 'Kernel messages not readable.'))
+
+    sub(t('Zusätzliche Kernel-Module (DKMS)', 'Extra kernel modules (DKMS)'))
+    if which('dkms'):
+        rc, o = run(['dkms', 'status'], show=True)
+        rel = platform.release()
+        mods, fertig = set(), set()
+        for line in o.splitlines():
+            name = re.split(r'[,/:]', line.strip(), 1)[0].strip()
+            if not name:
+                continue
+            mods.add(name)
+            if rel in line and 'installed' in line:
+                fertig.add(name)
+        for name in sorted(mods - fertig):
+            note(t('DKMS-Modul nicht für den laufenden Kernel {0} installiert: {1}', 'DKMS module not installed for the running kernel {0}: {1}').format(rel, name))
+    else:
+        info(t('DKMS ist nicht installiert (nur nötig für Treiber außerhalb des Kernels, z. B. NVIDIA, VirtualBox).',
+               'DKMS is not installed (only needed for drivers outside the kernel, e.g. NVIDIA, VirtualBox).'))
+
+    sub(t('Treiber-Werkzeuge der Distribution', 'Driver tools of the distribution'))
+    if which('ubuntu-drivers'):
+        run(['ubuntu-drivers', 'list'], timeout=120, show=True)
+        info(t('Empfohlene Treiber installieren: sudo ubuntu-drivers install', 'Install recommended drivers: sudo ubuntu-drivers install'))
+    elif which('mhwd'):
+        run(['mhwd', '-li'], timeout=120, show=True)
+    else:
+        info(t('Treiber-Updates kommen unter Linux mit dem Kernel und linux-firmware, also über das Modul "Systemupdates".',
+               'On Linux, driver updates come with the kernel and linux-firmware, i.e. through the module "System updates".'))
+
+
+def mod_integrity():
+    pm = pkg_manager()
+    info(t('Vergleicht installierte Systemdateien mit den Prüfsummen der Pakete (nur lesen, kann einige Minuten dauern). Geänderte Einstellungsdateien unter /etc zählen nicht.',
+           'Compares installed system files with the package checksums (read only, can take a few minutes). Changed settings files under /etc do not count.'))
+    bad = []
+    if pm == 'apt':
+        if which('debsums'):
+            rc, o = run(['debsums', '-s'], timeout=3600)
+            bad = [m.group(1) for m in re.finditer(r'(/\S+)', o)]
+        else:
+            rc, o = run(['dpkg', '--verify'], timeout=3600)
+            for line in o.splitlines():
+                m = re.match(r'^(\S{9}|missing)\s+(c\s+)?(/.*)$', line)
+                if m and not m.group(2) and ('5' in m.group(1) or m.group(1) == 'missing'):
+                    bad.append(m.group(3))
+    elif pm == 'ostree':
+        info(t('Das Systemabbild ist schreibgeschützt. Gründliche Prüfung des Abbilds: sudo ostree fsck', 'The system image is read-only. Thorough check of the image: sudo ostree fsck'))
+        return
+    elif pm in ('dnf', 'zypper', 'transactional'):
+        rc, o = run(['rpm', '-Va', '--nomtime'], timeout=3600)
+        for line in o.splitlines():
+            m = re.match(r'^(\S+)\s+([cdglr]\s+)?(/.*)$', line)
+            if m and not m.group(2) and ('5' in m.group(1) or m.group(1) == 'missing'):
+                bad.append(m.group(3))
+    elif pm == 'pacman':
+        rc, o = run(['pacman', '-Qkk'], timeout=3600)
+        for line in o.splitlines():
+            m = re.search(r': (/\S+) \((.*?)\)', line)
+            if m and re.search(r'checksum mismatch|No such file', m.group(2)):
+                bad.append(m.group(1))
+    elif pm == 'apk':
+        rc, o = run(['apk', 'audit', '--system'], timeout=3600)
+        bad = ['/' + l.split(None, 1)[1].lstrip('/') for l in o.splitlines() if l[:2] in ('U ', 'D ')]
+    elif pm == 'xbps':
+        rc, o = run(['xbps-pkgdb', '-a'], timeout=3600)
+        bad = [m.group(1).rstrip('.') for m in re.finditer(r'(?:hash mismatch|cannot access) for (/\S+)', o)]
+    elif pm == 'nix':
+        rc, o = run(['nix-store', '--verify', '--check-contents'], timeout=3600)
+        bad = re.findall(r"path '([^']+)' was modified", o)
+    else:
+        info(t('Für dieses System gibt es hier keine Prüfung.', 'There is no check for this system here.'))
+        return
+    # /etc = own settings; /run, /var/cache etc. = changing data; docs and man pages are often left out on purpose
+    skip = ('/etc/', '/run/', '/var/run/', '/var/cache/', '/var/log/', '/var/lib/', '/var/tmp/', '/tmp/', '/dev/', '/proc/', '/sys/',
+            '/usr/share/doc', '/usr/share/man', '/usr/share/info', '/usr/share/locale', '/usr/share/gtk-doc', '/usr/share/help')
+    bad = sorted(set(b for b in bad if not (b + '/').startswith(skip) and b.rstrip('/') not in ('/run', '/var/run', '/tmp')))
+    if not bad:
+        ok(t('Keine veränderten oder fehlenden Systemdateien gefunden.', 'No changed or missing system files found.'))
+        return
+    note(t('{0} Systemdateien sind verändert oder fehlen:', '{0} system files are changed or missing:').format(len(bad)))
+    for b in bad[:25]:
+        _w('     ' + b)
+    if len(bad) > 25:
+        _w('     ...')
+    fix = {'apt': 'sudo apt-get install --reinstall <paket>', 'dnf': 'sudo dnf reinstall <paket>', 'zypper': 'sudo zypper install -f <paket>',
+           'pacman': 'sudo pacman -S <paket>', 'transactional': 'sudo transactional-update pkg install -f <paket>', 'apk': 'sudo apk fix <paket>', 'xbps': 'sudo xbps-install -f <paket>', 'nix': 'sudo nix-store --verify --repair'}.get(pm, '')
+    info(t('Das kann harmlos sein (z. B. von Hand geänderte Dateien). Bei Problemen das betroffene Paket neu installieren: {0}',
+           'This can be harmless (e.g. files changed by hand). If there are problems, reinstall the affected package: {0}').format(
+        fix if LANG == 'de' else fix.replace('<paket>', '<package>')))
+
+
+def clamav_age():
+    rc, o = run(['clamscan', '--version'])
+    m = re.search(r'/\d+/(.+)$', o.strip())
+    if not m:
+        return None
+    for fmt in ('%a %b %d %H:%M:%S %Y', '%a %b  %d %H:%M:%S %Y'):
+        try:
+            return (dt.datetime.now() - dt.datetime.strptime(m.group(1).strip(), fmt)).days
+        except ValueError:
+            continue
+    return None
+
+
+def mod_virus():
+    if not which('clamscan'):
+        info(t('ClamAV ist nicht installiert (Paket "clamav"). Unter Linux sind Viren selten; ein Scan lohnt sich vor allem, wenn du Dateien an Windows-PCs weitergibst.',
+               'ClamAV is not installed (package "clamav"). Viruses are rare on Linux; a scan is mainly useful if you pass files on to Windows PCs.'))
+        return
+    age = clamav_age()
+    if age is not None:
+        (note if age > 7 else info)(t('Virensignaturen: {0} Tage alt.', 'Virus signatures: {0} days old.').format(age))
+    if S.args.dry:
+        skipped()
+        return
+    if which('freshclam'):
+        if 'freshclam' in process_names():
+            info(t('Signaturen werden vom freshclam-Dienst automatisch aktualisiert.', 'Signatures are updated automatically by the freshclam service.'))
+        else:
+            rc = stream(['freshclam', '--quiet'])
+            if rc == 0:
+                ok(t('Signaturen aktualisiert.', 'Signatures updated.'))
+            else:
+                note(t('freshclam meldet Code {0} (Internet? Läuft freshclam schon?).', 'freshclam reports code {0} (internet? Is freshclam already running?).').format(rc))
+    ziele = [p for p in (xdg_dir(S.home, 'DOWNLOAD', ('Downloads',)), '/tmp') if p and os.path.isdir(p)]
+    info(t('Prüfe: {0} (kann dauern) ...', 'Scanning: {0} (can take a while) ...').format(', '.join(ziele)))
+    rc, o = run(['clamscan', '-r', '-i', '--no-summary', '--max-filesize=200M'] + ziele, timeout=7200)
+    funde = [l for l in o.splitlines() if l.endswith('FOUND')]
+    for f in funde:
+        note(t('Fund: {0}', 'Found: {0}').format(f))
+    if rc == 0:
+        ok(t('Keine Funde.', 'Nothing found.'))
+    elif rc != 1:
+        note(t('clamscan meldet Code {0}.', 'clamscan reports code {0}.').format(rc))
+    if funde:
+        info(t('Gefundene Dateien prüfen und löschen. ClamAV löscht nichts automatisch.', 'Check and delete the files found. ClamAV deletes nothing automatically.'))
+
+
 def mod_security():
     colors = {'Gruen': '32', 'Gelb': '33', 'Rot': '31', 'Grau': '90'}
     rows = security_rows()
@@ -1085,7 +1432,9 @@ def mod_cleanup():
     before = free_bytes('/')
     pm = pkg_manager()
     sub(t('Paket-Cache', 'Package cache'))
-    caches = {'apt': ['/var/cache/apt/archives'], 'dnf': ['/var/cache/dnf', '/var/cache/libdnf5'], 'zypper': ['/var/cache/zypp/packages'], 'pacman': ['/var/cache/pacman/pkg']}
+    caches = {'apt': ['/var/cache/apt/archives'], 'dnf': ['/var/cache/dnf', '/var/cache/libdnf5'], 'zypper': ['/var/cache/zypp/packages'],
+              'transactional': ['/var/cache/zypp/packages'], 'pacman': ['/var/cache/pacman/pkg'], 'apk': ['/var/cache/apk', '/etc/apk/cache'],
+              'xbps': ['/var/cache/xbps'], 'eopkg': ['/var/cache/eopkg/packages'], 'portage': ['/var/cache/distfiles']}
     size = sum(dir_size(p) for p in caches.get(pm, []) if os.path.isdir(p))
     info(t('Paket-Cache: {0} MB', 'Package cache: {0} MB').format(num(size / 2**20)))
     if not S.args.dry:
@@ -1093,16 +1442,24 @@ def mod_cleanup():
             run(['apt-get', 'clean'], env=apt_env())
         elif pm == 'dnf':
             run([dnf_cmd(), 'clean', 'packages'])
-        elif pm == 'zypper':
+        elif pm in ('zypper', 'transactional'):
             run(['zypper', '--non-interactive', 'clean', '--all'])
+        elif pm == 'apk':
+            run(['apk', 'cache', 'clean'])
+        elif pm == 'xbps':
+            run(['xbps-remove', '-Oy'], show=True)
+        elif pm == 'eopkg':
+            run(['eopkg', 'dc'])
+        elif pm == 'ostree':
+            run(['rpm-ostree', 'cleanup', '-m'])
         elif pm == 'pacman':
             if which('paccache'):
                 run(['paccache', '-rk2'], show=True)   # keeps the 2 newest versions of each package
             else:
                 run(['pacman', '-Sc', '--noconfirm'], show=True)
 
-    sub(t('Systemprotokoll (Journal)', 'System log (journal)'))
-    if which('journalctl'):
+    if which('journalctl') and systemd_running():
+        sub(t('Systemprotokoll (Journal)', 'System log (journal)'))
         run(['journalctl', '--disk-usage'], show=True)
         if not S.args.dry:
             run(['journalctl', '--vacuum-time=4weeks'], show=False)
@@ -1161,6 +1518,8 @@ BROWSERS = [
     ('Microsoft Edge', ('msedge',), ['.cache/microsoft-edge/*/Cache', '.cache/microsoft-edge/*/Code Cache', '.var/app/com.microsoft.Edge/cache/microsoft-edge/*/Cache']),
     ('Brave', ('brave',), ['.cache/BraveSoftware/Brave-Browser/*/Cache', '.cache/BraveSoftware/Brave-Browser/*/Code Cache',
                            '.var/app/com.brave.Browser/cache/BraveSoftware/Brave-Browser/*/Cache']),
+    ('Vivaldi', ('vivaldi-bin', 'vivaldi'), ['.cache/vivaldi/*/Cache', '.cache/vivaldi/*/Code Cache']),
+    ('LibreWolf', ('librewolf',), ['.cache/librewolf/*/cache2', '.var/app/io.gitlab.librewolf-community/cache/librewolf/*/cache2']),
 ]
 
 
@@ -1190,7 +1549,7 @@ def mod_browser():
         total += before - after
         ok(t('{0}: {1} MB Cache gelöscht.', '{0}: {1} MB of cache deleted.').format(name, num((before - after) / 2**20)))
     if not found:
-        info(t('Kein Cache von Firefox, Chrome, Chromium, Edge oder Brave gefunden.', 'No cache of Firefox, Chrome, Chromium, Edge or Brave found.'))
+        info(t('Kein Cache von Firefox, Chrome, Chromium, Edge, Brave, Vivaldi oder LibreWolf gefunden.', 'No cache of Firefox, Chrome, Chromium, Edge, Brave, Vivaldi or LibreWolf found.'))
         return
     if S.args.dry:
         info(t('Zusammen: {0} MB (Nur anzeigen, nichts gelöscht).', 'Total: {0} MB (display only, nothing deleted).').format(num(total / 2**20)))
@@ -1248,9 +1607,11 @@ def mod_support():
             'system.txt': [['uname', '-a'], ['cat', '/etc/os-release'], ['uptime'], ['free', '-h'], ['df', '-hT'], ['lsblk', '-o', 'NAME,SIZE,TYPE,FSTYPE,MOUNTPOINT,MODEL']],
             'netzwerk.txt': [['ip', 'addr'], ['ip', 'route'], ['cat', '/etc/resolv.conf']],
             'dienste-fehlgeschlagen.txt': [['systemctl', '--failed', '--no-pager']],
-            'fehlerereignisse.txt': [['journalctl', '-p', '3', '-S', '-7d', '--no-pager', '-q', '-n', '2000']],
-            'kernel-meldungen.txt': [['journalctl', '-k', '-b', '--no-pager', '-q', '-n', '2000']],
-            'pakete.txt': [{'apt': ['dpkg', '-l'], 'dnf': ['rpm', '-qa'], 'zypper': ['rpm', '-qa'], 'pacman': ['pacman', '-Q']}.get(pm, ['true'])],
+            'fehlerereignisse.txt': [['journalctl', '-p', '3', '-S', '-7d', '--no-pager', '-q', '-n', '2000']] if which('journalctl') and systemd_running() else [['tail', '-n', '2000', '/var/log/messages']],
+            'kernel-meldungen.txt': [['journalctl', '-k', '-b', '--no-pager', '-q', '-n', '2000']] if which('journalctl') and systemd_running() else [['dmesg']],
+            'pakete.txt': [{'apt': ['dpkg', '-l'], 'dnf': ['rpm', '-qa'], 'zypper': ['rpm', '-qa'], 'pacman': ['pacman', '-Q'], 'apk': ['apk', 'info', '-v'],
+                            'xbps': ['xbps-query', '-l'], 'eopkg': ['eopkg', 'li'], 'ostree': ['rpm-ostree', 'status'], 'transactional': ['rpm', '-qa'],
+                            'nix': ['nixos-version'], 'portage': ['ls', '/var/db/pkg']}.get(pm, ['true'])],
             'hardware.txt': [['lspci'], ['lsusb']],
         }
         for fname, lst in cmds.items():
@@ -1369,7 +1730,12 @@ def mod_largest():
 
 def mod_network():
     if which('ip'):
-        run(['ip', '-br', 'addr'], show=True)
+        rc, o = run(['ip', '-br', 'addr'])
+        if rc != 0:   # BusyBox ip (Alpine) knows no -br
+            rc, o = run(['ip', '-o', '-4', 'addr'])
+            o = '\n'.join(' '.join(l.split()[1:4]) for l in o.splitlines())
+        for line in o.splitlines():
+            _w('     ' + line)
     if which('ping'):
         rc, _ = run(['ping', '-c', '2', '-W', '3', '1.1.1.1'], timeout=20)
         if rc == 0:
@@ -1419,10 +1785,12 @@ def mod_report():
             note(t('{0} ist fehlgeschlagen (Details: systemctl status {0}).', '{0} has failed (details: systemctl status {0}).').format(u))
     else:
         ok(t('Keine fehlgeschlagenen Dienste.', 'No failed services.'))
-    if not which('journalctl'):
-        return
-    sub(t('Abstürze und Hardwarefehler (30 Tage)', 'Crashes and hardware errors (30 days)'))
-    rc, o = run(['journalctl', '-k', '-S', '-30d', '--no-pager', '-q', '-o', 'cat'], timeout=120)
+    journal = which('journalctl') and systemd_running()
+    sub(t('Abstürze und Hardwarefehler (30 Tage)', 'Crashes and hardware errors (30 days)') if journal else t('Abstürze und Hardwarefehler (seit dem Start)', 'Crashes and hardware errors (since boot)'))
+    if journal:
+        rc, o = run(['journalctl', '-k', '-S', '-30d', '--no-pager', '-q', '-o', 'cat'], timeout=120)
+    else:
+        rc, o = run(['dmesg'], timeout=60)
     oom = len(re.findall(r'Out of memory', o))
     hw = len(re.findall(r'Hardware Error|mce: \[Hardware|EDAC .* error', o))
     if oom:
@@ -1438,6 +1806,10 @@ def mod_report():
             info(t('{0} Programmabstürze (coredumpctl list zeigt Details).', '{0} program crashes (coredumpctl list shows details).').format(n))
     if not oom and not hw:
         ok(t('Keine Speicher- oder Hardwarefehler im Kernel-Protokoll.', 'No memory or hardware errors in the kernel log.'))
+    if not journal:
+        info(t('Ohne systemd-Journal: Fehlermeldungen stehen meist in /var/log/messages (im Support-Paket enthalten).',
+               'Without the systemd journal: error messages are usually in /var/log/messages (included in the support package).'))
+        return
     sub(t('Fehlermeldungen der letzten 7 Tage', 'Error messages of the last 7 days'))
     rc, o = run(['journalctl', '-p', '3', '-S', '-7d', '--no-pager', '-q', '-o', 'json', '-n', '5000'], timeout=120)
     counts = {}
@@ -1462,13 +1834,26 @@ def owner_package(path):
         if rc != 0 and path.startswith('/usr/'):
             rc, o = run(['dpkg', '-S', path[4:]])   # merged /usr: files may be registered as /bin/...
         return o.split(':')[0].strip() if rc == 0 else None          # "paket: /pfad"
-    if pm in ('dnf', 'zypper'):
+    if path.startswith(('/nix/store/', '/run/current-system/')):
+        return 'nix'
+    if pm in ('dnf', 'zypper', 'ostree', 'transactional'):
         rc, o = run(['rpm', '-qf', path])
         return o.strip().splitlines()[0] if rc == 0 and o.strip() else None
     if pm == 'pacman':
         rc, o = run(['pacman', '-Qo', path])
         m = re.search(r'is owned by (\S+)', o)
         return m.group(1) if rc == 0 and m else None
+    if pm == 'apk':
+        rc, o = run(['apk', 'info', '--who-owns', path])
+        m = re.search(r'is owned by (\S+)', o)
+        return m.group(1) if m else None
+    if pm == 'xbps':
+        rc, o = run(['xbps-query', '-o', path])
+        return o.split(':')[0].strip() if rc == 0 and o.strip() else None
+    if pm == 'eopkg':
+        rc, o = run(['eopkg', 'sf', path])
+        m = re.search(r'Package (\S+) has file', o)
+        return m.group(1) if m else None
     return None
 
 
@@ -1517,8 +1902,14 @@ def mod_autostart():
     if not rows:
         info(t('Keine Autostart-Einträge gefunden.', 'No startup entries found.'))
     sub(t('Systemdienste', 'System services'))
-    rc, o = run(['systemctl', 'list-unit-files', '--state=enabled', '--type=service', '--no-legend', '--no-pager'])
-    enabled = [l.split()[0] for l in o.splitlines() if l.strip()]
+    if systemd_running() or not (which('rc-update') or os.path.isdir('/var/service')):
+        rc, o = run(['systemctl', 'list-unit-files', '--state=enabled', '--type=service', '--no-legend', '--no-pager'])
+        enabled = [l.split()[0] for l in o.splitlines() if l.strip()]
+    elif which('rc-update'):   # OpenRC (Alpine, Gentoo, Artix)
+        rc, o = run(['rc-update', 'show', 'default'])
+        enabled = [l.split('|')[0].strip() for l in o.splitlines() if '|' in l]
+    else:                      # runit (Void)
+        enabled = sorted(os.listdir('/var/service'))
     if enabled:
         info(t('{0} Dienste starten automatisch: {1}', '{0} services start automatically: {1}').format(len(enabled), ', '.join(enabled)))
     fu = failed_units()
@@ -1657,18 +2048,21 @@ def mod_bootoptions():
 # Id, name (de, en), description (de, en), standard run, interactive only, function
 MODULES = [
     ('Snapshot', ('Snapshot', 'Snapshot'), ('Timeshift/Snapper-Snapshot vor Änderungen', 'Timeshift/Snapper snapshot before changes'), True, False, mod_snapshot),
-    ('Updates', ('Systemupdates', 'System updates'), ('Alle Pakete aktualisieren (apt/dnf/zypper/pacman)', 'Update all packages (apt/dnf/zypper/pacman)'), True, False, mod_updates),
+    ('Updates', ('Systemupdates', 'System updates'), ('Alle Pakete aktualisieren (Paketsystem der Distribution)', 'Update all packages (package system of the distribution)'), True, False, mod_updates),
     ('Apps', ('Apps (Flatpak/Snap)', 'Apps (Flatpak/Snap)'), ('Flatpak- und Snap-Apps aktualisieren', 'Update Flatpak and Snap apps'), True, False, mod_apps),
     ('Firmware', ('Firmware-Updates', 'Firmware updates'), ('BIOS/Geräte-Firmware über fwupd (nur nach Rückfrage)', 'BIOS/device firmware via fwupd (only after asking)'), True, False, mod_firmware),
     ('Pakete', ('Alte Pakete und Kernel', 'Old packages and kernels'), ('Überflüssige Pakete und alte Kernel entfernen', 'Remove unneeded packages and old kernels'), True, False, mod_packages),
+    ('Treiber', ('Treiber und Firmware', 'Drivers and firmware'), ('Geräte ohne Treiber, fehlende Firmware, DKMS', 'Devices without driver, missing firmware, DKMS'), True, False, mod_drivers),
     ('Reparatur', ('Paketverwaltung reparieren', 'Repair package management'), ('Halbe Installationen, Sperren, Cache', 'Half installs, locks, cache'), False, True, mod_repair),
+    ('Virenscan', ('Virenscan (ClamAV)', 'Virus scan (ClamAV)'), ('Signaturen + Downloads und /tmp prüfen', 'Signatures + scan Downloads and /tmp'), False, False, mod_virus),
     ('Sicherheit', ('Sicherheits-Check', 'Security check'), ('Firewall, Secure Boot, Verschlüsselung, Updates, SSH', 'Firewall, Secure Boot, encryption, updates, SSH'), True, False, mod_security),
     ('Aufraeumen', ('Aufräumen', 'Clean up'), ('Paket-Cache, Journal, alte Snaps, Vorschaubilder, Papierkorb', 'Package cache, journal, old snaps, thumbnails, trash'), False, False, mod_cleanup),
-    ('Browser', ('Browser-Cache', 'Browser cache'), ('Cache von Firefox, Chrome, Chromium, Edge, Brave', 'Cache of Firefox, Chrome, Chromium, Edge, Brave'), False, False, mod_browser),
+    ('Browser', ('Browser-Cache', 'Browser cache'), ('Cache von Firefox, Chrome, Chromium, Edge, Brave, Vivaldi, LibreWolf', 'Cache of Firefox, Chrome, Chromium, Edge, Brave, Vivaldi, LibreWolf'), False, False, mod_browser),
     ('Archiv', ('Archiv-Pflege', 'Archive'), ('Alte Logs löschen', 'Delete old logs'), False, False, mod_archive),
     ('Warnungen', ('Warnungen', 'Warnings'), ('Speicher, Datenträger, Neustart, Dienste, Wartungs-Alter', 'Space, disks, restart, services, maintenance age'), True, False, mod_warnings),
     ('Export', ('Bericht exportieren', 'Export report'), ('Status als HTML + JSON speichern', 'Save status as HTML + JSON'), False, False, mod_export),
     ('Supportpaket', ('Support-Paket', 'Support package'), ('Logs, Bericht, Systemdaten als ZIP für Helfer', 'Logs, report, system data as ZIP for helpers'), False, False, mod_support),
+    ('Integritaet', ('Systemdateien prüfen', 'Check system files'), ('Installierte Dateien gegen Paket-Prüfsummen', 'Installed files against package checksums'), False, False, mod_integrity),
     ('Laufwerke', ('Laufwerke', 'Drives'), ('SMART, Belegung, Btrfs-Fehler, TRIM', 'SMART, usage, Btrfs errors, TRIM'), False, False, mod_drives),
     ('GrosseOrdner', ('Größte Ordner', 'Largest folders'), ('Was belegt das Systemlaufwerk? (nur Anzeige)', 'What fills the system drive? (display only)'), False, False, mod_largest),
     ('Netzwerk', ('Netzwerk', 'Network'), ('Verbindung, DNS, optional NetworkManager neu', 'Connection, DNS, optional NetworkManager restart'), False, False, mod_network),
@@ -1724,12 +2118,13 @@ def show_info():
     if LANG == 'en':
         lines = ['PC Maintenance (Linux) - how it works', '',
                  '  What it does',
-                 '    Checks and maintains Linux in separate modules: snapshot, system updates (apt, dnf, zypper, pacman),',
-                 '    Flatpak/Snap, firmware, old kernels, security check, cleanup, browser cache, drives, largest folders,',
-                 '    network, reports, startup check, hardware inventory, battery, memory test and restart options.',
+                 '    Checks and maintains Linux in separate modules: snapshot, system updates (apt, dnf, zypper, pacman, apk,',
+                 '    xbps, eopkg, rpm-ostree, transactional-update), Flatpak/Snap, firmware, old kernels, drivers, virus scan,',
+                 '    security check, cleanup, browser cache, system files, drives, largest folders, network, reports,',
+                 '    startup check, hardware inventory, battery, memory test and restart options.',
                  '    Each run is saved in a history; the summary compares it with the previous run.', '',
                  '  How to use it',
-                 '    1. Enter the module numbers in the menu, e.g. 2,7,11 - or S for the standard run (modules marked with *).',
+                 '    1. Enter the module numbers in the menu, e.g. 2,9,13 - or S for the standard run (modules marked with *).',
                  '    2. The modules run one after another; at the end you get a summary.',
                  '    3. Nothing is restarted without asking you first.', '',
                  '  Good to know',
@@ -1739,12 +2134,13 @@ def show_info():
     else:
         lines = ['PC Maintenance (Linux) - so funktioniert es', '',
                  '  Was es macht',
-                 '    Prüft und pflegt Linux in einzelnen Modulen: Snapshot, Systemupdates (apt, dnf, zypper, pacman),',
-                 '    Flatpak/Snap, Firmware, alte Kernel, Sicherheits-Check, Aufräumen, Browser-Cache, Laufwerke, größte Ordner,',
-                 '    Netzwerk, Berichte, Autostart-Prüfung, Hardware-Inventar, Akku, Speichertest und Neustart-Optionen.',
+                 '    Prüft und pflegt Linux in einzelnen Modulen: Snapshot, Systemupdates (apt, dnf, zypper, pacman, apk,',
+                 '    xbps, eopkg, rpm-ostree, transactional-update), Flatpak/Snap, Firmware, alte Kernel, Treiber, Virenscan,',
+                 '    Sicherheits-Check, Aufräumen, Browser-Cache, Systemdateien, Laufwerke, größte Ordner, Netzwerk, Berichte,',
+                 '    Autostart-Prüfung, Hardware-Inventar, Akku, Speichertest und Neustart-Optionen.',
                  '    Jeder Lauf wird im Verlauf gespeichert; die Zusammenfassung vergleicht mit dem letzten Lauf.', '',
                  '  So benutzt du es',
-                 '    1. Im Menü die Nummern der Module eingeben, z. B. 2,7,11 - oder S für den Standardlauf (mit * markiert).',
+                 '    1. Im Menü die Nummern der Module eingeben, z. B. 2,9,13 - oder S für den Standardlauf (mit * markiert).',
                  '    2. Die Module laufen nacheinander durch, am Ende kommt eine Zusammenfassung.',
                  '    3. Neu gestartet wird nie, ohne vorher zu fragen.', '',
                  '  Gut zu wissen',
@@ -1805,7 +2201,7 @@ def menu():
         _w('')
         _w(t('[S] Standardlauf (* markiert)   [K] Komplett (alles außer den interaktiven Modulen)   [E] Einstellungen   [H] Hilfe   [0] Beenden',
              '[S] Standard run (* marked)   [K] Complete (all except the interactive modules)   [E] Settings   [H] Help   [0] Exit'))
-        a = prompt(t('Auswahl (z. B. 2,7,11 oder S):', 'Choice (e.g. 2,7,11 or S):')).strip()
+        a = prompt(t('Auswahl (z. B. 2,9,13 oder S):', 'Choice (e.g. 2,9,13 or S):')).strip()
         if a == '0':
             return []
         if a.lower() == 'e':
@@ -1887,9 +2283,30 @@ def summary():
 UNIT = 'pc-maintenance'
 
 
+CRON_FILES = ('/etc/periodic/monthly/pc-maintenance', '/etc/cron.monthly/pc-maintenance')
+
+
 def install_timer():
     script = os.path.abspath(__file__)
     mods = ' --modules ' + shlex.quote(','.join(S.args.modules)) if S.args.modules else ''
+    if not systemd_running():   # without systemd: cron (Alpine: /etc/periodic, others: /etc/cron.monthly)
+        folder = next((os.path.dirname(f) for f in CRON_FILES if os.path.isdir(os.path.dirname(f))), None)
+        if not folder:
+            note(t('Weder systemd noch ein cron-Monatsordner gefunden (/etc/periodic/monthly, /etc/cron.monthly).',
+                   'Neither systemd nor a monthly cron folder found (/etc/periodic/monthly, /etc/cron.monthly).'))
+            return 1
+        path = os.path.join(folder, 'pc-maintenance')
+        try:
+            with open(path, 'w') as f:
+                f.write('#!/bin/sh\n# PC Maintenance, unattended once a month\nPCM_USER={0} exec {1} {2} --unattended --lang {3}{4}\n'.format(
+                    shlex.quote(S.user.pw_name), sys.executable, shlex.quote(script), LANG, mods))
+            os.chmod(path, 0o755)
+        except OSError as ex:
+            note(t('Einrichtung fehlgeschlagen: {0}', 'Setup failed: {0}').format(ex))
+            return 1
+        ok(t('Zeitplan eingerichtet (cron): {0}. Entfernen: --remove-timer', 'Schedule set up (cron): {0}. Remove it with --remove-timer').format(path))
+        info(t('Hinweis: Das Skript muss an diesem Ort bleiben ({0}).', 'Note: the script has to stay in this place ({0}).').format(script))
+        return 0
     service = ('[Unit]\nDescription=PC Maintenance (unattended run)\nWants=network-online.target\nAfter=network-online.target\n\n'
                '[Service]\nType=oneshot\nEnvironment=PCM_USER={0}\nExecStart={1} {2} --unattended --lang {3}{4}\n').format(
         S.user.pw_name, sys.executable, shlex.quote(script), LANG, mods)
@@ -1914,6 +2331,9 @@ def install_timer():
 
 
 def remove_timer():
+    for f in CRON_FILES:
+        if os.path.exists(f):
+            os.unlink(f)
     run(['systemctl', 'disable', '--now', UNIT + '.timer'])
     for ext in ('service', 'timer'):
         try:
@@ -1999,12 +2419,17 @@ def main(argv=None):
         return 2
 
     if os.geteuid() != 0 and not S.args.no_sudo:
-        if not which('sudo'):
-            print(t('Bitte als root starten (sudo fehlt).', 'Please start as root (sudo is missing).'))
+        tool = which('sudo') or which('doas')
+        if not tool:
+            print(t('Bitte als root starten, z. B.: su -c "sh start-pc-maintenance.sh" (weder sudo noch doas gefunden).',
+                    'Please start as root, e.g.: su -c "sh start-pc-maintenance.sh" (neither sudo nor doas found).'))
             return 2
-        print(t('Administratorrechte werden angefordert (sudo) ...', 'Requesting administrator rights (sudo) ...'))
+        name = os.path.basename(tool)
+        print(t('Administratorrechte werden angefordert ({0}) ...', 'Requesting administrator rights ({0}) ...').format(name))
         extra = [] if S.args.lang else ['--lang', LANG]
-        os.execvp('sudo', ['sudo', '--', sys.executable, os.path.abspath(__file__)] + argv + extra)
+        # doas does not pass on SUDO_USER, so the real user goes along as PCM_USER
+        pre = [name, '--'] if name == 'sudo' else [name, 'env', 'PCM_USER=' + S.user.pw_name]
+        os.execvp(tool, pre + [sys.executable, os.path.abspath(__file__)] + argv + extra)
 
     if getattr(S, 'cfg_broken', False):
         note(t('Einstellungsdatei unlesbar, es gelten die Standardwerte. Kopie: {0}.broken', 'Settings file unreadable, defaults apply. Copy: {0}.broken').format(cfg_path()))

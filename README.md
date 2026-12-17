@@ -2,9 +2,10 @@
 
 *Deutsche Version weiter unten.*
 
-Modular maintenance script for Windows 10/11 with a menu, in English or German: restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
+Modular PC maintenance with a menu, in English or German, for **Windows 10/11** and **Linux**.
 
-**Linux:** a separate Python version with the same ideas is in the folder `linux/`, see [Linux version](#linux-version).
+- **Windows** (`Wartung.ps1`, PowerShell): restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
+- **Linux** (`linux/`, Python 3): the same ideas for practically every distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon; NixOS and Gentoo in display mode. See [Linux version](#linux-version).
 
 ## Files
 
@@ -109,7 +110,23 @@ The **Driver updates** module shows the installed and the new version side by si
 
 ## Linux version
 
-`linux/pc_maintenance.py` is a separate program for Linux with the same menu, the same two languages, HTML/JSON report, history and support package. It only needs Python 3 (pre-installed on almost every distribution) and works with **apt** (Debian, Ubuntu, Mint), **dnf** (Fedora, RHEL), **zypper** (openSUSE) and **pacman** (Arch, Manjaro).
+`linux/pc_maintenance.py` is a separate program for Linux with the same menu, the same two languages, HTML/JSON report, history and support package. It only needs Python 3.6 or newer (pre-installed on almost every distribution) and no extra packages. It is written for Linux in general, not for one distribution: it finds the package system itself.
+
+| Package system | Distributions (examples) | Updates |
+|---|---|---|
+| apt | Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, elementary, Kali, Raspberry Pi OS | installs |
+| dnf / yum | Fedora, RHEL, AlmaLinux, Rocky, CentOS Stream, Nobara | installs |
+| zypper | openSUSE Leap and Tumbleweed, SLES | installs |
+| pacman | Arch, Manjaro, EndeavourOS, Garuda, CachyOS | installs |
+| apk | Alpine, postmarketOS | installs |
+| xbps | Void Linux | installs |
+| eopkg | Solus | installs |
+| rpm-ostree | Fedora Silverblue, Kinoite, Bazzite, Aurora, Bluefin | prepares a new system image, active after restart |
+| transactional-update | openSUSE MicroOS, Aeon, Kalpa | prepares a new snapshot, active after restart |
+| nix | NixOS | shows the command (the system is changed through its configuration) |
+| portage | Gentoo | shows the command (updates are compiled and need decisions) |
+
+It also works without systemd (Alpine, Void, Devuan, Artix, Gentoo with OpenRC): kernel messages from `dmesg` instead of the journal, services from OpenRC or runit, the monthly run via cron. Administrator rights come from `sudo` or `doas`.
 
 ```bash
 sh linux/start-pc-maintenance.sh             # menu
@@ -118,23 +135,26 @@ sh linux/start-pc-maintenance.sh --list      # list the modules
 sh linux/start-pc-maintenance.sh -m Updates Sicherheit
 ```
 
-It asks for administrator rights itself (sudo). Always start it with `sh ...` (that also works from a USB stick, where files cannot be marked as executable).
+It asks for administrator rights itself (sudo or doas). Always start it with `sh ...` (that also works from a USB stick, where files cannot be marked as executable).
 
 | Module (`-m` name) | What it does |
 |---|---|
 | Snapshot (`Snapshot`) * | Timeshift or Snapper snapshot before changes (if installed) |
-| System updates (`Updates`) * | All packages via apt, dnf, zypper or pacman |
+| System updates (`Updates`) * | All packages via the package system of the distribution (table above) |
 | Apps (`Apps`) * | Flatpak and Snap apps |
 | Firmware updates (`Firmware`) * | BIOS/device firmware via fwupd, installed only after asking |
-| Old packages and kernels (`Pakete`) * | Unneeded packages and old kernels (apt/dnf); orphans on Arch after asking |
-| Repair package management (`Reparatur`), interactive | Half-finished installs, stale lock, cache |
+| Old packages and kernels (`Pakete`) * | Unneeded packages and old kernels (apt, dnf, Void with vkpurge); orphans on Arch, Void and Solus after asking |
+| Drivers and firmware (`Treiber`) * | Devices without a driver, missing firmware, DKMS modules not built for the running kernel, `ubuntu-drivers`/`mhwd` if present (display only) |
+| Repair package management (`Reparatur`), interactive | Half-finished installs, stale lock, cache, package database (per package system) |
+| Virus scan (`Virenscan`) | ClamAV, if installed: updates signatures, scans Downloads and `/tmp`, deletes nothing |
 | Security check (`Sicherheit`) * | Firewall, Secure Boot, disk encryption, TPM, automatic updates, SSH server, AppArmor/SELinux |
 | Clean up (`Aufraeumen`) | Package cache, journal older than 4 weeks, old Snap versions, unused Flatpak runtimes, thumbnails, trash (asks) |
-| Browser cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave (also Flatpak/Snap versions) |
+| Browser cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave, Vivaldi, LibreWolf (also Flatpak/Snap versions) |
 | Archive (`Archiv`) | Deletes old logs |
 | Warnings (`Warnungen`) * | Free space, SMART, restart needed, failed services, time since last maintenance |
 | Export report (`Export`) | HTML + JSON, including security check and history |
 | Support package (`Supportpaket`) | ZIP with logs, report, system info, package list, error messages |
+| Check system files (`Integritaet`) | Compares installed files with the package checksums (`dpkg --verify`/`debsums`, `rpm -Va`, `pacman -Qkk`, `apk audit`, `xbps-pkgdb`, `nix-store --verify`); read only |
 | Drives (`Laufwerke`) | SMART, usage, Btrfs error counters, TRIM |
 | Largest folders (`GrosseOrdner`) | What fills `/` (display only) |
 | Network (`Netzwerk`) | Connection, DNS, optional NetworkManager restart |
@@ -145,12 +165,13 @@ It asks for administrator rights itself (sudo). Always start it with `sh ...` (t
 | Memory test (`Speichertest`), interactive | Memtest86+ in the boot menu, or a quick test with memtester |
 | Restart options (`Startoptionen`), interactive | Restart into the UEFI/BIOS settings, normal restart |
 
-Optional tools are used when installed and otherwise named with the package to install: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`.
+Optional tools are used when installed and otherwise named with the package to install: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
-- Monthly unattended run: `sh linux/start-pc-maintenance.sh --install-timer` (systemd timer; remove with `--remove-timer`).
+- Monthly unattended run: `sh linux/start-pc-maintenance.sh --install-timer` (systemd timer, or cron in `/etc/cron.monthly` or `/etc/periodic/monthly` without systemd; remove with `--remove-timer`).
 - Entry in the application menu: `sh linux/start-pc-maintenance.sh --install-shortcut`.
 - Data, settings, logs and history: `~/.local/share/pc-maintenance`. Reports: `~/Documents/PC-Maintenance-Reports` (next to the script when it runs from a USB stick).
 - `--dry-run` still reloads the package lists (e.g. `apt-get update`) so that it can show available updates. It installs and deletes nothing.
+- If Python 3 is missing, the starter shows the install command for the common distributions.
 
 ## Changing or adding texts
 
@@ -179,9 +200,10 @@ The change log is in the German section below.
 
 # PC Maintenance (Deutsch)
 
-Modulares Wartungsskript für Windows 10/11 mit Menü, auf Deutsch oder Englisch: Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
+Modulare PC-Wartung mit Menü, auf Deutsch oder Englisch, für **Windows 10/11** und **Linux**.
 
-**Linux:** Eine eigene Python-Version mit denselben Ideen liegt im Ordner `linux/`, siehe [Linux-Version](#linux-version-1).
+- **Windows** (`Wartung.ps1`, PowerShell): Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
+- **Linux** (`linux/`, Python 3): dieselben Ideen für praktisch jede Distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon; NixOS und Gentoo im Anzeige-Modus. Siehe [Linux-Version](#linux-version-1).
 
 ## Dateien
 
@@ -269,7 +291,23 @@ Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.j
 
 ## Linux-Version
 
-`linux/pc_maintenance.py` ist ein eigenes Programm für Linux mit demselben Menü, denselben zwei Sprachen, HTML/JSON-Bericht, Verlauf und Support-Paket. Es braucht nur Python 3 (auf fast jeder Distribution schon installiert) und funktioniert mit **apt** (Debian, Ubuntu, Mint), **dnf** (Fedora, RHEL), **zypper** (openSUSE) und **pacman** (Arch, Manjaro).
+`linux/pc_maintenance.py` ist ein eigenes Programm für Linux mit demselben Menü, denselben zwei Sprachen, HTML/JSON-Bericht, Verlauf und Support-Paket. Es braucht nur Python 3.6 oder neuer (auf fast jeder Distribution schon installiert) und keine zusätzlichen Pakete. Es ist für Linux allgemein geschrieben, nicht für eine bestimmte Distribution: Das Paketsystem erkennt es selbst.
+
+| Paketsystem | Distributionen (Beispiele) | Updates |
+|---|---|---|
+| apt | Debian, Ubuntu, Linux Mint, Pop!_OS, Zorin, elementary, Kali, Raspberry Pi OS | installiert |
+| dnf / yum | Fedora, RHEL, AlmaLinux, Rocky, CentOS Stream, Nobara | installiert |
+| zypper | openSUSE Leap und Tumbleweed, SLES | installiert |
+| pacman | Arch, Manjaro, EndeavourOS, Garuda, CachyOS | installiert |
+| apk | Alpine, postmarketOS | installiert |
+| xbps | Void Linux | installiert |
+| eopkg | Solus | installiert |
+| rpm-ostree | Fedora Silverblue, Kinoite, Bazzite, Aurora, Bluefin | bereitet ein neues Systemabbild vor, aktiv nach Neustart |
+| transactional-update | openSUSE MicroOS, Aeon, Kalpa | bereitet einen neuen Snapshot vor, aktiv nach Neustart |
+| nix | NixOS | zeigt den Befehl (das System wird über seine Konfiguration geändert) |
+| portage | Gentoo | zeigt den Befehl (Updates werden kompiliert und brauchen Entscheidungen) |
+
+Es läuft auch ohne systemd (Alpine, Void, Devuan, Artix, Gentoo mit OpenRC): Kernel-Meldungen aus `dmesg` statt Journal, Dienste aus OpenRC oder runit, monatlicher Lauf über cron. Administratorrechte kommen über `sudo` oder `doas`.
 
 ```bash
 sh linux/start-pc-maintenance.sh             # Menü
@@ -278,23 +316,26 @@ sh linux/start-pc-maintenance.sh --list      # Module auflisten
 sh linux/start-pc-maintenance.sh -m Updates Sicherheit
 ```
 
-Administratorrechte fordert es selbst an (sudo). Immer mit `sh ...` starten (das klappt auch vom USB-Stick, wo Dateien nicht als ausführbar markiert werden können).
+Administratorrechte fordert es selbst an (sudo oder doas). Immer mit `sh ...` starten (das klappt auch vom USB-Stick, wo Dateien nicht als ausführbar markiert werden können).
 
 | Modul (`-m`-Name) | Was es macht |
 |---|---|
 | Snapshot (`Snapshot`) * | Timeshift- oder Snapper-Snapshot vor Änderungen (falls installiert) |
-| Systemupdates (`Updates`) * | Alle Pakete über apt, dnf, zypper oder pacman |
+| Systemupdates (`Updates`) * | Alle Pakete über das Paketsystem der Distribution (Tabelle oben) |
 | Apps (`Apps`) * | Flatpak- und Snap-Apps |
 | Firmware-Updates (`Firmware`) * | BIOS-/Geräte-Firmware über fwupd, Installation nur nach Rückfrage |
-| Alte Pakete und Kernel (`Pakete`) * | Überflüssige Pakete und alte Kernel (apt/dnf); bei Arch verwaiste Pakete nach Rückfrage |
-| Paketverwaltung reparieren (`Reparatur`), interaktiv | Halb fertige Installationen, alte Sperre, Cache |
+| Alte Pakete und Kernel (`Pakete`) * | Überflüssige Pakete und alte Kernel (apt, dnf, Void mit vkpurge); bei Arch, Void und Solus verwaiste Pakete nach Rückfrage |
+| Treiber und Firmware (`Treiber`) * | Geräte ohne Treiber, fehlende Firmware, DKMS-Module, die für den laufenden Kernel fehlen, `ubuntu-drivers`/`mhwd` falls vorhanden (nur Anzeige) |
+| Paketverwaltung reparieren (`Reparatur`), interaktiv | Halb fertige Installationen, alte Sperre, Cache, Paketdatenbank (je nach Paketsystem) |
+| Virenscan (`Virenscan`) | ClamAV, falls installiert: Signaturen aktualisieren, Downloads und `/tmp` prüfen, löscht nichts |
 | Sicherheits-Check (`Sicherheit`) * | Firewall, Secure Boot, Verschlüsselung, TPM, automatische Updates, SSH-Server, AppArmor/SELinux |
 | Aufräumen (`Aufraeumen`) | Paket-Cache, Journal älter als 4 Wochen, alte Snap-Versionen, unbenutzte Flatpak-Laufzeiten, Vorschaubilder, Papierkorb (fragt) |
-| Browser-Cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave (auch Flatpak-/Snap-Versionen) |
+| Browser-Cache (`Browser`) | Firefox, Chrome, Chromium, Edge, Brave, Vivaldi, LibreWolf (auch Flatpak-/Snap-Versionen) |
 | Archiv-Pflege (`Archiv`) | Löscht alte Logs |
 | Warnungen (`Warnungen`) * | Freier Platz, SMART, Neustart nötig, fehlgeschlagene Dienste, Wartungs-Alter |
 | Bericht exportieren (`Export`) | HTML + JSON, mit Sicherheits-Check und Verlauf |
 | Support-Paket (`Supportpaket`) | ZIP mit Logs, Bericht, Systeminfo, Paketliste, Fehlermeldungen |
+| Systemdateien prüfen (`Integritaet`) | Vergleicht installierte Dateien mit den Prüfsummen der Pakete (`dpkg --verify`/`debsums`, `rpm -Va`, `pacman -Qkk`, `apk audit`, `xbps-pkgdb`, `nix-store --verify`); nur lesen |
 | Laufwerke (`Laufwerke`) | SMART, Belegung, Btrfs-Fehlerzähler, TRIM |
 | Größte Ordner (`GrosseOrdner`) | Was belegt `/` (nur Anzeige) |
 | Netzwerk (`Netzwerk`) | Verbindung, DNS, optional NetworkManager neu starten |
@@ -305,12 +346,13 @@ Administratorrechte fordert es selbst an (sudo). Immer mit `sh ...` starten (das
 | Speichertest (`Speichertest`), interaktiv | Memtest86+ im Startmenü oder Kurztest mit memtester |
 | Neustart-Optionen (`Startoptionen`), interaktiv | Neustart in die UEFI/BIOS-Einstellungen, normaler Neustart |
 
-Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt das Programm das Paket zum Nachinstallieren: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`.
+Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt das Programm das Paket zum Nachinstallieren: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
-- Monatlicher Lauf ohne Rückfragen: `sh linux/start-pc-maintenance.sh --install-timer` (systemd-Timer; entfernen mit `--remove-timer`).
+- Monatlicher Lauf ohne Rückfragen: `sh linux/start-pc-maintenance.sh --install-timer` (systemd-Timer, ohne systemd cron in `/etc/cron.monthly` bzw. `/etc/periodic/monthly`; entfernen mit `--remove-timer`).
 - Eintrag im Anwendungsmenü: `sh linux/start-pc-maintenance.sh --install-shortcut`.
 - Daten, Einstellungen, Logs und Verlauf: `~/.local/share/pc-maintenance`. Berichte: `~/Dokumente/PC-Maintenance-Reports` (neben dem Skript, wenn es vom USB-Stick läuft).
 - `--dry-run` lädt trotzdem die Paketlisten neu (z. B. `apt-get update`), damit verfügbare Updates angezeigt werden können. Installiert oder gelöscht wird nichts.
+- Fehlt Python 3, zeigt der Starter den Installationsbefehl für die gängigen Distributionen.
 
 ## Texte ändern oder ergänzen
 
@@ -344,6 +386,13 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Linux universell)**
+- Linux-Version für alle gängigen Distributionen: zusätzlich apk (Alpine), xbps (Void), eopkg (Solus), rpm-ostree (Silverblue, Kinoite, Bazzite), transactional-update (MicroOS, Aeon); NixOS und Gentoo mit Befehlsanzeige.
+- Läuft auch ohne systemd (dmesg, OpenRC/runit, cron) und mit doas statt sudo.
+- Neue Module: Treiber und Firmware, Virenscan (ClamAV), Systemdateien prüfen. Browser-Cache zusätzlich für Vivaldi und LibreWolf.
+- Meldet, wenn die Paketquellen nicht geladen werden konnten (z. B. ohne Internet).
+- Getestet in Containern mit Debian 13, Fedora 45, openSUSE Tumbleweed, Arch Linux, Alpine 3.25 und Ubuntu 24.04; die übrigen Paketsysteme mit simulierten Ausgaben.
 
 **2026-12-17 (Linux)**
 - Neu: Linux-Version als Python-Programm im Ordner `linux/` (22 Module, Deutsch/Englisch, Bericht, Verlauf, Support-Paket, monatlicher systemd-Timer).
