@@ -44,7 +44,7 @@ import time
 import urllib.request
 import zipfile
 
-VERSION = '2026-12-17.3'   # date.number; the self-update compares it with the version on GitHub
+VERSION = '2026-12-17.4'   # date.number; the self-update compares it with the version on GitHub
 REPO_RAW = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 LANG = 'en'
 
@@ -1483,7 +1483,7 @@ def remote_query(hosts):
 
 def mod_drivers():
     sub(t('Geräte ohne Treiber', 'Devices without a driver'))
-    rc, o = run(['lspci', '-k']) if which('lspci') else (127, '')
+    rc, o = run(['lspci', '-k'], errors=False) if which('lspci') else (127, '')
     if rc == 127:
         info(t('lspci fehlt (Paket "pciutils").', 'lspci missing (package "pciutils").'))
     wichtig = re.compile(r'VGA|3D controller|Display|Network|Ethernet|Wireless|Audio|USB controller|SATA|Non-Volatile|NVMe|Bluetooth', re.I)
@@ -1537,7 +1537,7 @@ def mod_drivers():
         rel = platform.release()
         mods, fertig = set(), set()
         for line in o.splitlines():
-            name = re.split(r'[,/:]', line.strip(), 1)[0].strip()
+            name = re.split(r'[,/:]', line.strip(), maxsplit=1)[0].strip()
             if not name:
                 continue
             mods.add(name)
@@ -1549,6 +1549,13 @@ def mod_drivers():
         info(t('DKMS ist nicht installiert (nur nötig für Treiber außerhalb des Kernels, z. B. NVIDIA, VirtualBox).',
                'DKMS is not installed (only needed for drivers outside the kernel, e.g. NVIDIA, VirtualBox).'))
 
+    vorhanden = set(module_dirs())
+    for name, kv, st in dkms_entries():
+        if kv and kv not in vorhanden:
+            info(t('DKMS-Eintrag für einen nicht mehr installierten Kernel: {0} ({1}). Aufräumen: sudo dkms remove {0} -k {1}',
+                   'DKMS entry for a kernel that is no longer installed: {0} ({1}). Clean up: sudo dkms remove {0} -k {1}').format(name, kv))
+    check_module_dirs(pkg_manager())
+
     sub(t('Treiber-Werkzeuge der Distribution', 'Driver tools of the distribution'))
     if which('ubuntu-drivers'):
         run(['ubuntu-drivers', 'list'], timeout=120, show=True)
@@ -1558,6 +1565,233 @@ def mod_drivers():
     else:
         info(t('Treiber-Updates kommen unter Linux mit dem Kernel und linux-firmware, also über das Modul "Systemupdates".',
                'On Linux, driver updates come with the kernel and linux-firmware, i.e. through the module "System updates".'))
+
+
+# ---------------------------------------------------------------
+# Treiber unter Linux: Kernel-Modul-Ordner, DKMS, Inventur
+# Gegenstück zum Windows-Treiberspeicher sind die Ordner /usr/lib/modules/<Version>. Bleibt nach dem Entfernen
+# eines Kernels ein Ordner liegen (oft DKMS-Reste), gehört er zu keinem Kernel mehr.
+# ---------------------------------------------------------------
+OWNER_CMDS = {'apt': ['dpkg', '-S'], 'dnf': ['rpm', '-qf'], 'zypper': ['rpm', '-qf'], 'pacman': ['pacman', '-Qo']}
+
+
+def module_dirs():
+    """{Version: echter Pfad} aller Kernel-Modul-Ordner (/lib/modules ist oft ein Link auf /usr/lib/modules)."""
+    res = {}
+    for base in ('/usr/lib/modules', '/lib/modules'):
+        try:
+            names = sorted(os.listdir(base))
+        except OSError:
+            continue
+        for v in names:
+            path = os.path.realpath(os.path.join(base, v))
+            if os.path.isdir(path) and path not in res.values():
+                res.setdefault(v, path)
+    return res
+
+
+def kernel_image_present(ver, path):
+    for c in (os.path.join(path, 'vmlinuz'), os.path.join(path, 'vmlinux'), '/boot/vmlinuz-' + ver, '/boot/vmlinux-' + ver,
+              '/boot/kernel-' + ver, '/boot/Image-' + ver, '/boot/bzImage-' + ver):
+        if os.path.exists(c):
+            return True
+    pb = read(os.path.join(path, 'pkgbase')).strip()   # Arch: Kernel-Abbild heißt nach dem Paket, z. B. vmlinuz-linux
+    return bool(pb and os.path.exists('/boot/vmlinuz-' + pb) and os.path.exists(os.path.join(path, 'modules.dep')))
+
+
+def module_dir_report(pm):
+    """Je Modul-Ordner: Version, Pfad, Kernel da?, Paket-Eigentum (True/False/None = unbekannt), Größe, Stufe."""
+    running = platform.release()
+    rows = []
+    for ver, path in sorted(module_dirs().items()):
+        kernel = kernel_image_present(ver, path)
+        owned = None
+        cmd = OWNER_CMDS.get(pm)
+        if cmd and which(cmd[0]):
+            owned = False
+            for q in sorted({path, '/lib/modules/' + ver, '/usr/lib/modules/' + ver}):   # dpkg kennt bei /usr-Merge oft nur /lib/...
+                rc, o = run(cmd + [q], errors=False)
+                if rc == 0 and o.strip():
+                    owned = True
+                    break
+        if ver == running:
+            stage = 'running'
+        elif kernel or owned:
+            stage = 'kernel'
+        elif owned is False:
+            stage = 'auto'      # kein Kernel, keinem Paket zugeordnet: Rest eines entfernten Kernels
+        else:
+            stage = 'report'    # Eigentümer nicht prüfbar (z. B. Alpine, Void): nur melden
+        rows.append({'ver': ver, 'path': path, 'kernel': kernel, 'owned': owned, 'size': dir_size(path), 'stage': stage})
+    if rows and not any(r['kernel'] for r in rows):
+        # Kein einziges Kernel-Abbild gefunden (z. B. /boot nicht eingehängt): dann lieber nichts als "Rest" werten
+        for r in rows:
+            if r['stage'] == 'auto':
+                r['stage'] = 'report'
+    return rows
+
+
+def stage_text(st):
+    return {'running': t('laufender Kernel', 'running kernel'),
+            'kernel': t('Kernel installiert, bleibt', 'kernel installed, stays'),
+            'auto': t('Rest ohne Kernel (wird entfernt)', 'leftover without kernel (will be removed)'),
+            'report': t('ohne Kernel, nicht sicher prüfbar: nur melden', 'without kernel, cannot be checked safely: report only')}.get(st, st)
+
+
+def remove_module_dirs(rows):
+    """Sichert jeden Ordner als tar.gz unter ~/.local/share/pc-maintenance/backups, dann löschen. Ohne Sicherung kein Löschen."""
+    import tarfile
+    bdir = os.path.join(S.data, 'backups')
+    make_dir(bdir)
+    removed = 0
+    for r in rows:
+        free = shutil.disk_usage(bdir).free
+        if free < r['size'] * 1.2 + 50 * 1024 ** 2:
+            note(t('Zu wenig Platz für die Sicherung von {0}, Ordner bleibt.', 'Not enough space to back up {0}, folder stays.').format(r['path']))
+            continue
+        ziel = os.path.join(bdir, 'modules-{0}-{1}.tar.gz'.format(r['ver'], time.strftime('%Y-%m-%d_%H-%M')))
+        try:
+            with tarfile.open(ziel, 'w:gz') as tf:
+                tf.add(r['path'], arcname=r['path'].lstrip('/'))
+            own(ziel)
+            if os.path.getsize(ziel) <= 0:
+                raise OSError('empty')
+        except (OSError, tarfile.TarError) as e:
+            note(t('Sicherung von {0} fehlgeschlagen ({1}), Ordner bleibt.', 'Backup of {0} failed ({1}), folder stays.').format(r['path'], e))
+            continue
+        try:
+            shutil.rmtree(r['path'])
+            for link in ('/lib/modules/' + r['ver'],):
+                if os.path.islink(link) and not os.path.exists(link):
+                    os.unlink(link)
+            ok(t('{0} entfernt ({1} MB). Sicherung: {2}', '{0} removed ({1} MB). Backup: {2}').format(r['path'], num(r['size'] / 1024 ** 2), ziel))
+            removed += 1
+        except OSError as e:
+            note(t('{0} nicht entfernt: {1}', '{0} not removed: {1}').format(r['path'], e))
+    if removed:
+        info(t('Rückgängig: sudo tar -xzf <Sicherung> -C /', 'To undo: sudo tar -xzf <backup> -C /'))
+    return removed
+
+
+def dkms_entries():
+    """[(Modul/Version, Kernel oder '', Status)] aus "dkms status"."""
+    if not which('dkms'):
+        return []
+    rc, o = run(['dkms', 'status'], errors=False)
+    res = []
+    for line in o.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        m = re.match(r'^([^,:]+?)[,/]\s*([^,:]+?)(?:,\s*([^,:]+?))?(?:,\s*[^,:]+)?:\s*(.+)$', line)
+        if m:
+            name = m.group(1) + '/' + m.group(2)
+            res.append((name, m.group(3) or '', m.group(4).strip()))
+    return res
+
+
+def pci_devices():
+    """[(Beschreibung, Treiber oder None)] aus lspci -k."""
+    rc, o = run(['lspci', '-k'], errors=False) if which('lspci') else (127, '')
+    res = []
+    for block in re.split(r'\n(?=\S)', o):
+        if not block.strip():
+            continue
+        first = block.splitlines()[0]
+        m = re.search(r'Kernel driver in use:\s*(\S+)', block)
+        res.append((first.split(' ', 1)[-1], m.group(1) if m else None))
+    return res
+
+
+def usb_without_driver():
+    """USB-Schnittstellen ohne Treiber (Hubs zählen nicht)."""
+    res = []
+    for p in sorted(glob.glob('/sys/bus/usb/devices/*:*')):
+        if os.path.exists(os.path.join(p, 'driver')):
+            continue
+        if read(os.path.join(p, 'bInterfaceClass')).strip() == '09':
+            continue
+        dev = os.path.dirname(os.path.realpath(p))
+        name = ' '.join(x for x in (read(os.path.join(dev, 'manufacturer')).strip(), read(os.path.join(dev, 'product')).strip()) if x)
+        ids = '{0}:{1}'.format(read(os.path.join(dev, 'idVendor')).strip(), read(os.path.join(dev, 'idProduct')).strip())
+        res.append('{0} ({1})'.format(name or t('unbekannt', 'unknown'), ids))
+    return sorted(set(res))
+
+
+def out_of_tree_modules():
+    """Geladene Module außerhalb des Kernels (taint O = fremd, P = proprietär, E = unsigniert)."""
+    res = []
+    for p in sorted(glob.glob('/sys/module/*/taint')):
+        tt = read(p).strip()
+        if tt and re.search(r'[OPE]', tt):
+            res.append('{0} ({1})'.format(os.path.basename(os.path.dirname(p)), tt))
+    return res
+
+
+def mod_driver_inventory():
+    pm = pkg_manager()
+    lines = [t('Treiber-Inventur {0}, {1}', 'Driver inventory {0}, {1}').format(platform.node(), time.strftime('%Y-%m-%d %H:%M')),
+             t('Kernel: {0}', 'Kernel: {0}').format(platform.release())]
+    pci = pci_devices()
+    usb = usb_without_driver()
+    if which('journalctl') and systemd_running():
+        rc, k = run(['journalctl', '-k', '-b', '--no-pager', '-q', '-o', 'cat'], timeout=60)
+    else:
+        rc, k = run(['dmesg'], timeout=60)
+    fw = sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
+    mods = module_dir_report(pm) if pm not in ('steamos', 'ostree', 'nix') else []
+    dk = dkms_entries()
+    oot = out_of_tree_modules()
+    sections = [
+        (t('1. Geräte ohne Treiber (PCI und USB)', '1. Devices without a driver (PCI and USB)'),
+         ['PCI: ' + d for d, drv in pci if not drv] + ['USB: ' + u for u in usb]),
+        (t('2. Fehlende Firmware laut Kernel', '2. Missing firmware according to the kernel'), fw),
+        (t('3. Kernel-Modul-Ordner', '3. Kernel module folders'),
+         ['{0}  {1}  {2} MB  {3}'.format(r['ver'], r['path'], num(r['size'] / 1024 ** 2), stage_text(r['stage'])) for r in mods]),
+        (t('4. DKMS-Module', '4. DKMS modules'), ['{0}  {1}  {2}'.format(n, kv or '-', st) for n, kv, st in dk]),
+        (t('5. Geräte mit Treiber (PCI)', '5. Devices with a driver (PCI)'), ['{0}  ->  {1}'.format(d, drv) for d, drv in pci if drv]),
+        (t('6. Geladene Module außerhalb des Kernels', '6. Loaded modules outside the kernel'), oot),
+    ]
+    for title, items in sections:
+        info('{0}: {1}'.format(title, len(items)))
+        lines += ['', '== {0} ({1}) =='.format(title, len(items))] + ['  ' + x for x in items]
+    if not which('lspci'):
+        info(t('lspci fehlt (Paket "pciutils"), PCI-Geräte fehlen im Bericht.', 'lspci missing (package "pciutils"), PCI devices are missing from the report.'))
+    path = os.path.join(report_dir(), 'driver-inventory_{0}.txt'.format(time.strftime('%Y-%m-%d_%H-%M')))
+    try:
+        write_text(path, '\n'.join(lines) + '\n')
+        own(path)
+        ok(t('Bericht: {0}', 'Report: {0}').format(path))
+    except OSError as e:
+        note(t('Bericht nicht geschrieben: {0}', 'Report not written: {0}').format(e))
+    info(t('Ein "Problemgeräte"-Modul wie unter Windows gibt es unter Linux nicht: Geräte ohne Treiber stehen oben, entfernt wird dabei nichts.',
+           'There is no "problem devices" module like on Windows: devices without a driver are listed above, nothing is removed.'))
+
+
+def check_module_dirs(pm):
+    sub(t('Alte Kernel-Modul-Ordner', 'Old kernel module folders'))
+    if pm in ('steamos', 'ostree', 'nix', 'transactional'):
+        info(t('Bei diesem System verwaltet das Systemabbild die Kernel-Module, hier wird nichts entfernt.', 'On this system the system image manages the kernel modules, nothing is removed here.'))
+        return
+    rows = module_dir_report(pm)
+    auto = [r for r in rows if r['stage'] == 'auto']
+    rep = [r for r in rows if r['stage'] == 'report']
+    info(t('{0} Modul-Ordner, davon {1} ohne Kernel.', '{0} module folders, {1} of them without a kernel.').format(len(rows), len(auto) + len(rep)))
+    for r in rep:
+        info(t('Ohne Kernel, nicht sicher prüfbar (bleibt): {0} ({1} MB)', 'Without kernel, cannot be checked safely (stays): {0} ({1} MB)').format(r['path'], num(r['size'] / 1024 ** 2)))
+    if not auto:
+        if not rep:
+            ok(t('Keine Reste entfernter Kernel.', 'No leftovers of removed kernels.'))
+        return
+    table(auto, [(t('Version', 'Version'), lambda r: r['ver']), (t('Ordner', 'Folder'), lambda r: r['path']),
+                 ('MB', lambda r: num(r['size'] / 1024 ** 2)), (t('Bewertung', 'Rating'), lambda r: stage_text(r['stage']))])
+    if S.args.dry:
+        info(t('Nur anzeigen: {0} Ordner würden entfernt (vorher als tar.gz gesichert).', 'Display only: {0} folders would be removed (backed up as tar.gz first).').format(len(auto)))
+        return
+    if S.args.unattended or ask(t('{0} Reste entfernter Kernel entfernen (vorher wird gesichert)?', 'Remove {0} leftovers of removed kernels (a backup is made first)?').format(len(auto))):
+        remove_module_dirs(auto)
+    else:
+        info(t('Nicht entfernt.', 'Not removed.'))
 
 
 def mod_integrity():
@@ -2354,7 +2588,8 @@ MODULES = [
     ('Apps', ('Apps (Flatpak/Snap)', 'Apps (Flatpak/Snap)'), ('Flatpak- und Snap-Apps aktualisieren', 'Update Flatpak and Snap apps'), True, False, mod_apps),
     ('Firmware', ('Firmware-Updates', 'Firmware updates'), ('BIOS/Geräte-Firmware über fwupd (nur nach Rückfrage)', 'BIOS/device firmware via fwupd (only after asking)'), True, False, mod_firmware),
     ('Pakete', ('Alte Pakete und Kernel', 'Old packages and kernels'), ('Überflüssige Pakete und alte Kernel entfernen', 'Remove unneeded packages and old kernels'), True, False, mod_packages),
-    ('Treiber', ('Treiber und Firmware', 'Drivers and firmware'), ('Geräte ohne Treiber, fehlende Firmware, DKMS', 'Devices without driver, missing firmware, DKMS'), True, False, mod_drivers),
+    ('Treiber', ('Treiber und Firmware', 'Drivers and firmware'), ('Geräte ohne Treiber, fehlende Firmware, DKMS, Reste alter Kernel', 'Devices without driver, missing firmware, DKMS, leftovers of old kernels'), True, False, mod_drivers),
+    ('TreiberInventur', ('Treiber-Inventur', 'Driver inventory'), ('Geräte, Module, DKMS als Bericht (nur Anzeige)', 'Devices, modules, DKMS as a report (display only)'), False, False, mod_driver_inventory),
     ('Reparatur', ('Paketverwaltung reparieren', 'Repair package management'), ('Halbe Installationen, Sperren, Cache', 'Half installs, locks, cache'), False, True, mod_repair),
     ('Virenscan', ('Virenscan (ClamAV)', 'Virus scan (ClamAV)'), ('Signaturen + Downloads und /tmp prüfen', 'Signatures + scan Downloads and /tmp'), False, False, mod_virus),
     ('Sicherheit', ('Sicherheits-Check', 'Security check'), ('Firewall, Secure Boot, Verschlüsselung, Updates, SSH', 'Firewall, Secure Boot, encryption, updates, SSH'), True, False, mod_security),

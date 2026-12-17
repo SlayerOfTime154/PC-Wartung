@@ -5,10 +5,10 @@
 
 .DESCRIPTION
     Module (* = Standardlauf):
-      Restore*  TreiberBackup  Treiber*  TreiberUpdate*  WinUpdate  WUReparatur  Winget*  Office*  Defender  Sicherheit*
+      Restore*  TreiberBackup  Treiber*  TreiberUpdate*  TreiberInventur  Problemgeraete  WinUpdate  WUReparatur  Winget*  Office*  Defender  Sicherheit*
       Aufraeumen  Browser  Archiv  Warnungen*  Export  Supportpaket  Integritaet  Laufwerke  GrosseOrdner  Netzwerk  Bericht
       Autostart  Inventar  Akku  Speichertest  Debloat  Startoptionen
-      (WUReparatur, Speichertest, Debloat und Startoptionen nur interaktiv)
+      (WUReparatur, Problemgeraete, Speichertest, Debloat und Startoptionen nur interaktiv)
     Verlauf: Jeder Lauf (außer -NurAnzeigen) speichert freien Platz und Hinweise in Dokumente\Wartung-Logs\verlauf.json;
     die Zusammenfassung vergleicht mit dem letzten Lauf, der HTML-Bericht zeigt die letzten 10 Läufe.
     Sprache: richtet sich nach der Windows-Anzeigesprache (Deutsch -> Deutsch, sonst Englisch). Ändern im Menü unter [E]
@@ -40,7 +40,7 @@
     SafeEingabe (mit Eingabeaufforderung), Firmware (UEFI/BIOS-Setup), Erweitert (Windows-RE-Startoptionen)
     oder Normal (Startflags entfernen). Beispiel: Start-Wartung.bat -Startmodus Firmware
 .PARAMETER NurAnzeigen
-    Nur prüfen und berichten, nichts ändern oder installieren.
+    Nur prüfen und berichten, nichts ändern oder installieren (Trockenlauf). -WhatIf wirkt genauso.
 .PARAMETER ComputerName
     Fernabfrage (nur lesen, ändert nichts): Status von anderen PCs holen und als Bericht speichern, z. B. -ComputerName PC1,PC2.
     Voraussetzung: PowerShell-Remoting auf dem Ziel (dort einmalig: Enable-PSRemoting) und Administratorrechte.
@@ -50,8 +50,9 @@
 .PARAMETER BackupErzwingen
     Legt die Treiber-Sicherung auch dann neu an, wenn sich der Treiberbestand seit der letzten Sicherung nicht geändert hat.
 .PARAMETER GeisterEntfernen
-    Im Modul Treiber zusätzlich nicht angeschlossene Geräte-Einträge entfernen (Drucker-Klassen und USB-Geräte gängiger
-    Drucker-Hersteller bleiben unberührt).
+    Im Modul Treiber nicht angeschlossene Geräte-Einträge ohne Rückfrage entfernen (auch mit -Unbeaufsichtigt). Nur Klassen
+    wie USB, HID, Monitor, Audio-Endpunkt; Windows-eigene Einträge, Drucker und die Ausnahmeliste bleiben. Die Liste wird
+    vorher als CSV im Log-Ordner gesichert. Ohne den Schalter fragt das Modul im Menü nach.
 .PARAMETER Unbeaufsichtigt
     Keine Rückfragen, kein automatischer Neustart. Ohne -Module läuft der Standardlauf.
 .PARAMETER AufgabeEinrichten
@@ -64,7 +65,7 @@
     (mit -Unbeaufsichtigt ohne Rückfrage). Die alte Datei bleibt als Wartung.ps1.bak erhalten. Mit -NurAnzeigen nur prüfen.
     Im Menü: [U]. Einmal am Tag wird beim Start des Menüs still geprüft (abschaltbar unter [E]).
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string[]]$Module,
     [ValidateSet('de', 'en')][string]$Sprache,
@@ -81,8 +82,11 @@ param(
     [switch]$SelbstUpdate
 )
 
+# -WhatIf wirkt wie -NurAnzeigen (Trockenlauf). Danach aus, damit Protokoll und Bericht trotzdem geschrieben werden.
+if ($WhatIfPreference) { $NurAnzeigen = [switch]$true; $WhatIfPreference = $false }
+
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2026-12-17.3'
+$script:Version = '2026-12-17.4'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -236,22 +240,11 @@ $enPaare = @(
     '  {0} frei: {1} GB (neu)', '  {0} free: {1} GB (new)'
     '  Hinweise: {0} (vorher {1}, gleiche Module)', '  Notes: {0} (before {1}, same modules)'
     # Treiber (Übersicht und Updates)
-    'Geräte-Zuordnung nicht lesbar, es wird nur nach Version entschieden: {0}', 'Device mapping not readable, deciding by version only: {0}'
-    '{0} Treiberpakete von Drittanbietern gefunden, {1} davon werden von Geräten benutzt.', '{0} third-party driver packages found, {1} of them are used by devices.'
-    'neueste Version, bleibt', 'newest version, kept'
-    'Drucker/Scanner, bleibt', 'printer/scanner, kept'
-    'von Gerät benutzt, bleibt', 'used by a device, kept'
-    'Version nicht vergleichbar, bleibt', 'version not comparable, kept'
-    'veraltet, würde entfernt', 'outdated, would be removed'
-    'veraltet, wird entfernt', 'outdated, will be removed'
-    '{0} Treiberfamilien mit mehreren Versionen. Übersicht (je Familie oben die neueste):', '{0} driver families with several versions. Overview (newest first in each family):'
     'Treiber', 'Driver'
     'Paket', 'Package'
     'Anbieter', 'Provider'
     'Datum', 'Date'
     'Gerät', 'Device'
-    '{0} veraltete Paketversionen, die kein Gerät mehr benutzt.', '{0} outdated package versions that no device uses any more.'
-    'Ältere Versionen sind alle noch in Benutzung oder geschützt, nichts zu entfernen.', 'All older versions are still in use or protected, nothing to remove.'
     'Benutzte Treiber, die älter als 3 Jahre sind', 'Drivers in use that are older than 3 years'
     'Keine. Alle benutzten Drittanbieter-Treiber sind jünger als 3 Jahre.', 'None. All third-party drivers in use are less than 3 years old.'
     '{0} Geräte nutzen einen Treiber älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):', '{0} devices use a driver older than 3 years (often fine, e.g. for chipset drivers):'
@@ -260,8 +253,6 @@ $enPaare = @(
     'Neu', 'New'
     'Größe', 'Size'
     '"?" = nicht eindeutig zuzuordnen; Windows wählt beim Installieren selbst das passende Gerät.', '"?" = could not be matched exactly; Windows picks the right device itself when installing.'
-    'Ältere Versionen, von Geräten benutzt: {0}', 'Older versions used by devices:  {0}'
-    'Ältere Versionen, geschützt:        {0}', 'Older versions, protected:        {0}'
     # Start, Hilfsfunktionen
     'Administratorrechte werden angefordert ...', 'Requesting administrator rights ...'
     'Installiere NuGet-Anbieter ...', 'Installing the NuGet provider ...'
@@ -307,7 +298,6 @@ $enPaare = @(
     'Treiber-Sicherung', 'Driver backup'
     'Alle Fremdtreiber nach Dokumente exportieren', 'Export all third-party drivers to Documents'
     'Treiber aufräumen', 'Clean up drivers'
-    'Veraltete Pakete entfernen (mit Sicherung)', 'Remove outdated packages (with backup)'
     'Treiber-Updates', 'Driver updates'
     'Neue Treiber über Windows Update', 'New drivers via Windows Update'
     'Windows-Updates', 'Windows updates'
@@ -360,20 +350,9 @@ $enPaare = @(
     'Bericht gespeichert: {0}.html (und .json)', 'Report saved: {0}.html (and .json)'
     'Bericht nicht gespeichert: {0}', 'Report not saved: {0}'
     'Treiberbestand analysieren', 'Analyzing drivers'
-    '{0} Treiberpakete von Drittanbietern gefunden.', '{0} third-party driver packages found.'
-    '{0} ältere Drucker-/Scanner-Pakete werden bewusst NICHT entfernt.', '{0} older printer/scanner packages are deliberately NOT removed.'
-    '{0} veraltete Paketversionen (neuere Version ist installiert):', '{0} outdated package versions (a newer version is installed):'
-    'Keine doppelten oder veralteten Paketversionen gefunden.', 'No duplicate or outdated package versions found.'
-    'Treiberanalyse fehlgeschlagen: {0}', 'Driver analysis failed: {0}'
-    'Geräteprüfung', 'Device check'
-    'Geräte mit Problemen:', 'Devices with problems:'
-    'Keine Geräte mit Fehlerstatus.', 'No devices in an error state.'
     'Alte Treiberpakete entfernen', 'Removing old driver packages'
     'Nichts zu entfernen.', 'Nothing to remove.'
-    '{0} entfernt ({1}, {2}).', '{0} removed ({1}, {2}).'
     '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).', '{0} is kept (still in use or cannot be deleted, code {1}).'
-    'Nicht angeschlossene Geräte-Einträge entfernen', 'Removing entries of disconnected devices'
-    '{0} Einträge würden entfernt.', '{0} entries would be removed.'
     '{0} Geister-Einträge entfernt. Windows legt sie beim Anstecken neu an.', '{0} ghost entries removed. Windows recreates them when the device is plugged in.'
     'Keine {0} verfügbar.', 'No {0} available.'
     '{0} {1} verfügbar:', '{0} {1} available:'
@@ -585,8 +564,6 @@ $enPaare = @(
     'Dauer', 'Duration'
     'OK', 'OK'
     'Fehler', 'Error'
-    'Alte Treiberpakete entfernt:       {0}', 'Old driver packages removed:      {0}'
-    'Pakete in Benutzung (behalten):    {0}', 'Packages in use (kept):           {0}'
     'Geister-Einträge entfernt:         {0}', 'Ghost entries removed:            {0}'
     'Mindestens ein Modul ist fehlgeschlagen (Details im Protokoll).', 'At least one module failed (details in the log).'
     'Protokoll: {0}', 'Log: {0}'
@@ -605,6 +582,93 @@ $enPaare = @(
     'Neustart-Optionen sind nur interaktiv verfügbar.', 'Restart options are only available interactively.'
     'Enter für zurück zum Menü', 'Press Enter to return to the menu'
     'Enter = weiter', 'Enter = continue'
+    # Treiber (Inventur, Bewertung, Problemgeräte)
+    'startet nicht (Code 10)', 'cannot start (code 10)'
+    'deaktiviert (Code 22)', 'disabled (code 22)'
+    'kein Treiber (Code 28)', 'no driver (code 28)'
+    'funktioniert nicht (Code 31)', 'not working (code 31)'
+    'Treiber beschädigt oder fehlt (Code 39)', 'driver damaged or missing (code 39)'
+    'hat einen Fehler gemeldet (Code 43)', 'reported a problem (code 43)'
+    'Signatur nicht prüfbar (Code 52)', 'signature cannot be verified (code 52)'
+    'Code {0}', 'code {0}'
+    'Treiber-Inventur', 'Driver inventory'
+    'Gerät {0} von {1}', 'Device {0} of {1}'
+    'von angeschlossenem Gerät benutzt', 'used by a connected device'
+    'Erweiterung (Extension), nur melden', 'extension, report only'
+    'Microsoft-Paket', 'Microsoft package'
+    'Drucker/Scanner', 'printer/scanner'
+    'Ausnahmeliste', 'exception list'
+    'neueste Version der Familie', 'newest version of the family'
+    'nur nicht angeschlossene Geräte (Rückfrage)', 'only devices not connected (asks first)'
+    'ohne Gerät (wird entfernt)', 'no device (will be removed)'
+    'Original', 'Original'
+    'Klasse', 'Class'
+    'Geräte da/weg', 'Devices here/gone'
+    'Bewertung', 'Rating'
+    'Keine gültige Treiber-Sicherung gefunden, es wird nichts gelöscht.', 'No valid driver backup found, nothing will be deleted.'
+    'Sicherung: {0}', 'Backup: {0}'
+    '{0} entfernt ({1}, {2}, {3}).', '{0} removed ({1}, {2}, {3}).'
+    '"{0}" wurde früher entfernt und ist wieder da. Meist installiert eine Hersteller-App es neu (z. B. Armoury Crate oder die Audio-Software der Hauptplatine). Dauerhaft: Einstellungen > Apps > Installierte Apps, diese App deinstallieren, statt das Gerät immer wieder zu löschen.', '"{0}" was removed before and is back. Usually a manufacturer app installs it again (e.g. Armoury Crate or the motherboard audio software). For good: Settings > Apps > Installed apps, uninstall that app instead of deleting the device again and again.'
+    'Liste vorher gesichert: {0}', 'List saved first: {0}'
+    '{0} Treiberpakete von Drittanbietern: {1} von angeschlossenen Geräten benutzt, {2} nur von nicht angeschlossenen, {3} ohne jedes Gerät.', '{0} third-party driver packages: {1} used by connected devices, {2} only by devices not connected, {3} without any device.'
+    '{0} Erweiterungs-Pakete (Klasse Extension): Windows ordnet sie keinem Gerät zu, sie sind aber oft an vorhandenen Geräten aktiv. Sie werden nur gemeldet, nie gelöscht: {1}', '{0} extension packages (class Extension): Windows maps them to no device, but they are often active on existing devices. They are only reported, never deleted: {1}'
+    'Keine Pakete ohne Gerät oder nur für nicht angeschlossene Geräte, die entfernt werden dürfen.', 'No packages without a device or only for devices not connected that may be removed.'
+    'Entfernbar: {0} ohne jedes Gerät, {1} nur nach Rückfrage (Geräte zurzeit nicht angeschlossen):', 'Removable: {0} without any device, {1} only after asking (devices currently not connected):'
+    '{0} Pakete stehen auf der Ausnahmeliste (Einstellungen [E], Punkt 6).', '{0} packages are on the exception list (settings [E], item 6).'
+    'Das Datum dient nur zur Info, gelöscht wird nie nach Alter.', 'The date is for information only; nothing is deleted because of its age.'
+    'Geräte mit Problemen', 'Devices with problems'
+    '{0} angeschlossene Geräte melden ein Problem:', '{0} connected devices report a problem:'
+    'Entfernen samt Treiberpaket: Modul "Problemgeräte" (nur im Menü).', 'To remove them with their driver package: module "Problem devices" (menu only).'
+    'Keine Geräte mit Problemen.', 'No devices with problems.'
+    'Nur anzeigen: {0} würden entfernt, {1} nur nach Rückfrage.', 'Display only: {0} would be removed, {1} only after asking.'
+    '{0} Pakete ohne jedes Gerät entfernen (vorher wird gesichert)?', 'Remove {0} packages without any device (a backup is made first)?'
+    '{0} Pakete für nicht angeschlossene Geräte bleiben (nur mit Rückfrage im Menü).', '{0} packages for devices not connected stay (only after asking in the menu).'
+    'Pakete, deren Geräte zurzeit nicht angeschlossen sind (z. B. Handy, Drucker, USB-Stick):', 'Packages whose devices are currently not connected (e.g. phone, printer, USB stick):'
+    'Welche entfernen? Nummern (z. B. 1,3-5), A = alle, Enter = keine', 'Which to remove? Numbers (e.g. 1,3-5), A = all, Enter = none'
+    'Nichts ausgewählt, nichts entfernt.', 'Nothing selected, nothing removed.'
+    'Treiberpakete vorher {0}, nachher {1} ({2} entfernt).', 'Driver packages before {0}, after {1} ({2} removed).'
+    'Nach dem Neustart Ton, Maus, Tastatur und andere Geräte kurz testen. Rückgängig: Sicherung entpacken, dann pnputil /add-driver "<Ordner>\*.inf" /subdirs /install', 'After the restart briefly test sound, mouse, keyboard and other devices. To undo: unpack the backup, then pnputil /add-driver "<folder>\*.inf" /subdirs /install'
+    'Nicht angeschlossene Geräte-Einträge (Geister)', 'Entries of devices not connected (ghosts)'
+    'Keine entfernbaren Geister-Einträge.', 'No removable ghost entries.'
+    '{0} Einträge nicht angeschlossener Geräte (USB, HID, Monitor, Audio-Endpunkte u. a.; Windows-eigene Einträge, Drucker und Ausnahmen bleiben außen vor).', '{0} entries of devices not connected (USB, HID, monitor, audio endpoints and more; Windows entries, printers and exceptions are left out).'
+    'Diese Einträge entfernen (Liste wird vorher als CSV gesichert)?', 'Remove these entries (the list is saved as CSV first)?'
+    'Nicht entfernt. Entfernen: hier mit j bestätigen oder Parameter -GeisterEntfernen.', 'Not removed. To remove: confirm with y here or use the parameter -GeisterEntfernen.'
+    '1. Geister: nicht angeschlossene Geräte', '1. Ghosts: devices not connected'
+    '2. Angeschlossene Geräte mit Fehler oder deaktiviert', '2. Connected devices with an error or disabled'
+    '3. Pakete ohne Gerät (0/0)', '3. Packages without a device (0/0)'
+    '4. Pakete nur mit nicht angeschlossenen Geräten', '4. Packages only with devices not connected'
+    '5. Pakete in Benutzung', '5. Packages in use'
+    'Treiber-Inventur {0}, {1}', 'Driver inventory {0}, {1}'
+    'Geräte: {0}, davon nicht angeschlossen: {1}. Treiberpakete von Drittanbietern: {2}.', 'Devices: {0}, not connected: {1}. Third-party driver packages: {2}.'
+    'Bewertung: {0} ohne Gerät (würden entfernt), {1} nur nach Rückfrage, {2} bleiben.', 'Rating: {0} without a device (would be removed), {1} only after asking, {2} stay.'
+    'Bericht: {0}.txt (Pakete zusätzlich als CSV für Excel)', 'Report: {0}.txt (packages also as CSV for Excel)'
+    'Keine angeschlossenen Geräte mit Problemen.', 'No connected devices with problems.'
+    'Bei "kein Treiber (Code 28)" hilft Entfernen nicht, dann besser Modul "Treiber-Updates" oder die Seite des Herstellers.', 'For "no driver (code 28)" removing does not help; use the module "Driver updates" or the manufacturer''s website instead.'
+    'Welche Geräte samt Treiberpaket entfernen? Nummern (z. B. 1,3), Enter = keine', 'Which devices to remove with their driver package? Numbers (e.g. 1,3), Enter = none'
+    'Nichts ausgewählt.', 'Nothing selected.'
+    '{0} Gerät(e) entfernen? Vorher wird gesichert.', 'Remove {0} device(s)? A backup is made first.'
+    'Abgebrochen, nichts geändert.', 'Cancelled, nothing changed.'
+    'Gerät entfernt: {0}', 'Device removed: {0}'
+    'Gerät nicht entfernt (Code {0}): {1}', 'Device not removed (code {0}): {1}'
+    'Paket {0} bleibt: noch von {1} benutzt.', 'Package {0} stays: still used by {1}.'
+    'Paket {0} bleibt (geschützt).', 'Package {0} stays (protected).'
+    'Taucht ein entferntes Gerät nach dem Neustart wieder auf, installiert es meist eine Hersteller-App neu. Dann die App unter Einstellungen > Apps > Installierte Apps deinstallieren.', 'If a removed device comes back after the restart, usually a manufacturer app installs it again. Then uninstall that app under Settings > Apps > Installed apps.'
+    'Die alten Versionen räumt das Modul "Treiber aufräumen" beim nächsten Lauf weg (nach Sicherung).', 'The module "Clean up drivers" removes the old versions on its next run (after a backup).'
+    '6) Treiber: Sicherungsziel und Ausnahmen', '6) Drivers: backup folder and exceptions'
+    'Pakete auf der Ausnahmeliste werden nie gelöscht. Ausgenommene Laufwerke dürfen trotzdem Sicherungsziel sein.', 'Packages on the exception list are never deleted. Excluded drives may still be the backup target.'
+    'Ordner für Treiber-Sicherungen [{0}] (- = Standard, Enter = unverändert)', 'Folder for driver backups [{0}] (- = default, Enter = unchanged)'
+    '{0} [{1}] (Komma-Liste, - = leer, Enter = unverändert)', '{0} [{1}] (comma list, - = empty, Enter = unchanged)'
+    'Anbieter (Teil des Namens, z. B. Samsung)', 'Providers (part of the name, e.g. Samsung)'
+    'Original-INF-Namen (Platzhalter * erlaubt, z. B. ssudbus*.inf; keine oemNN.inf, die Nummern wechseln)', 'Original INF names (wildcard * allowed, e.g. ssudbus*.inf; no oemNN.inf, the numbers change)'
+    'Geräte-IDs (Teil, z. B. VID_04E8)', 'Device IDs (part, e.g. VID_04E8)'
+    'Treiberpakete entfernt:            {0}', 'Driver packages removed:          {0}'
+    'Löschen von Windows abgelehnt:     {0}', 'Deletion refused by Windows:      {0}'
+    'Pakete von Geräten benutzt:        {0}', 'Packages used by devices:         {0}'
+    'Pakete geschützt (Extension, Microsoft, Drucker, Ausnahme, neueste): {0}', 'Packages protected (extension, Microsoft, printer, exception, newest): {0}'
+    'Pakete ohne Gerät entfernen (mit Sicherung)', 'Remove packages without a device (with backup)'
+    'Geräte und Treiberpakete als Bericht (nur Anzeige)', 'Devices and driver packages as a report (display only)'
+    'Problemgeräte', 'Problem devices'
+    'Geräte mit Fehler samt Treiber entfernen (mit Sicherung)', 'Remove faulty devices with their driver (with backup)'
 )
 $script:EN = New-Object 'System.Collections.Generic.Dictionary[string,string]'
 for ($i = 0; $i + 1 -lt $enPaare.Count; $i += 2) { $script:EN[$enPaare[$i]] = $enPaare[$i + 1] }
@@ -750,7 +814,8 @@ function Normalisiere-Laufwerke($liste) {   # "E", "e:", "E:\", "E,F" -> 'E','F'
 }
 function Lade-Cfg {
     $c = @{ Ausgenommen = @(); Letzter = $null; Module = $null; LogTage = 30; BackupAnzahl = 2; BackupTage = 90; TreiberStand = $null; BerichtOrdner = $null; Sprache = $null; InfoGezeigt = $false
-            UpdatePruefung = $true; UpdateGeprueft = $null; UpdateVerfuegbar = $null }
+            UpdatePruefung = $true; UpdateGeprueft = $null; UpdateVerfuegbar = $null
+            TreiberBackupOrdner = $null; TreiberAusnahmeAnbieter = @(); TreiberAusnahmePakete = @(); TreiberAusnahmeIds = @(); EntfernteProblemgeraete = @() }
     try {
         $j = Get-Content $cfgDatei -Raw -ErrorAction Stop | ConvertFrom-Json
         $c.Ausgenommen = @(Normalisiere-Laufwerke $j.Ausgenommen); $c.Letzter = $j.Letzter; $c.Module = $j.Module
@@ -759,6 +824,10 @@ function Lade-Cfg {
         $c.InfoGezeigt = [bool]$j.InfoGezeigt
         if ($null -ne $j.UpdatePruefung) { $c.UpdatePruefung = [bool]$j.UpdatePruefung }
         $c.UpdateGeprueft = $j.UpdateGeprueft; $c.UpdateVerfuegbar = $j.UpdateVerfuegbar
+        if ("$($j.TreiberBackupOrdner)".Trim()) { $c.TreiberBackupOrdner = "$($j.TreiberBackupOrdner)".Trim() }
+        foreach ($n in 'TreiberAusnahmeAnbieter', 'TreiberAusnahmePakete', 'TreiberAusnahmeIds', 'EntfernteProblemgeraete') {
+            $c[$n] = @(@($j.$n) | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+        }
         foreach ($n in 'LogTage', 'BackupAnzahl', 'BackupTage') {
             $w = 0
             if ($null -ne $j.$n -and [int]::TryParse("$($j.$n)", [ref]$w) -and $w -ge 1) { $c[$n] = $w }
@@ -788,6 +857,7 @@ function Letzter-Lauf {
     } catch { return (T 'unbekannt') }
 }
 $script:Cfg = Lade-Cfg
+if ($script:Cfg.TreiberBackupOrdner) { $backupOrdner = $script:Cfg.TreiberBackupOrdner }   # eigenes Sicherungsziel (z. B. E:\Treiber-Sicherungen)
 $script:AktSprache = Ermittle-Sprache $script:Cfg.Sprache
 Aktualisiere-Ausnahmen
 
@@ -958,8 +1028,10 @@ $script:Ergebnis = @()
 $script:Registry = @(
     @('Restore',       'Wiederherstellungspunkt',  'Punkt anlegen, bevor etwas geändert wird',    $true),
     @('TreiberBackup', 'Treiber-Sicherung',        'Alle Fremdtreiber nach Dokumente exportieren', $false),
-    @('Treiber',       'Treiber aufräumen',        'Veraltete Pakete entfernen (mit Sicherung)',   $true),
+    @('Treiber',       'Treiber aufräumen',        'Pakete ohne Gerät entfernen (mit Sicherung)',  $true),
     @('TreiberUpdate', 'Treiber-Updates',          'Neue Treiber über Windows Update',             $true),
+    @('TreiberInventur', 'Treiber-Inventur',       'Geräte und Treiberpakete als Bericht (nur Anzeige)', $false),
+    @('Problemgeraete', 'Problemgeräte',           'Geräte mit Fehler samt Treiber entfernen (mit Sicherung)', $false, $true),
     @('WinUpdate',     'Windows-Updates',          'Software-Updates über Windows Update',         $false),
     @('WUReparatur',   'Windows Update reparieren', 'Update-Dienste und Update-Cache zurücksetzen', $false, $true),
     @('Winget',        'Programme (winget)',       'Programme, Store-Apps, Chocolatey/Scoop aktualisieren', $true),
@@ -1081,12 +1153,111 @@ function Modul-Export {
 
 function Ist-Version($v) { try { [void][version]"$v"; return $true } catch { return $false } }
 
-function Modul-Treiber {
-    # Ablauf: 1. Pakete im Treiberspeicher lesen und den benutzenden Geräten zuordnen
-    #         2. Familien bilden (gleiches Original-INF + Klasse + Anbieter), neueste Version bleibt
-    #         3. Ältere Versionen nur entfernen, wenn sie kein Gerät benutzt und es kein Drucker/Scanner ist
-    #         4. Benutzte Treiber, die älter als 3 Jahre sind, zur Info auflisten
-    # Drucker-/Scanner-Treiber werden nie angefasst: nach Klasse, Hersteller und tatsächlich installierten Druckertreibern
+# ---------------------------------------------------------------
+# Treiber: Inventur, Bewertung und Löschen (gemeinsam für "Treiber aufräumen", "Treiber-Inventur", "Problemgeräte")
+# Grundsätze: Löschlisten immer frisch aus der aktuellen Inventur (oem-Nummern wechseln), pnputil nur über den
+# Exit-Code auswerten (Texte sind übersetzt), vor jedem Löschen eine gültige Treiber-Sicherung.
+# ---------------------------------------------------------------
+function Treiber-Datum($d) {
+    # DISM und INF-Dateien liefern Datumsangaben teils als Text im US-Format (Monat/Tag/Jahr). DateTime bleibt unverändert.
+    if ($d -is [datetime]) { return $d }
+    $s = "$d".Trim()
+    if (-not $s) { return $null }
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $dt = [datetime]::MinValue
+    $teil = ($s -split '\s+')[0]
+    if ([datetime]::TryParseExact($teil, [string[]]@('M/d/yyyy', 'MM/dd/yyyy', 'yyyy-MM-dd', 'yyyyMMdd'), $inv, [Globalization.DateTimeStyles]::None, [ref]$dt)) { return $dt }
+    if ([datetime]::TryParse($s, $inv, [Globalization.DateTimeStyles]::None, [ref]$dt)) { return $dt }
+    return $null
+}
+function Iso-Datum($d) { $x = Treiber-Datum $d; if ($x) { return $x.ToString('yyyy-MM-dd') }; return '' }
+
+function Passt-Teil([string]$wert, $liste) {   # Teil des Textes, ohne Groß/klein
+    foreach ($m in @($liste)) { if ("$m".Trim() -and $wert.IndexOf("$m".Trim(), [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
+    return $false
+}
+function Passt-Muster([string]$wert, $liste) {   # Dateiname mit Platzhaltern (*, ?)
+    foreach ($m in @($liste)) { if ("$m".Trim() -and $wert -like "$m".Trim()) { return $true } }
+    return $false
+}
+
+function Lese-Nummern([string]$eingabe, [int]$max) {   # "1,3-5" / "a" = alle
+    $e = "$eingabe".Trim().ToLower()
+    if (-not $e) { return @() }
+    if ($e -in 'a', 'alle', 'all') { return @(1..$max) }
+    $r = @()
+    foreach ($t in ($e -split '[,;\s]+' | Where-Object { $_ })) {
+        if ($t -match '^(\d+)-(\d+)$') { $r += @([int]$Matches[1]..[int]$Matches[2]) }
+        elseif ($t -match '^\d+$') { $r += [int]$t }
+    }
+    return @($r | Where-Object { $_ -ge 1 -and $_ -le $max } | Select-Object -Unique)
+}
+
+function Geraete-Fehlertext($code) {
+    switch ([int]$code) {
+        0       { return '' }
+        10      { return (T 'startet nicht (Code 10)') }
+        22      { return (T 'deaktiviert (Code 22)') }
+        28      { return (T 'kein Treiber (Code 28)') }
+        31      { return (T 'funktioniert nicht (Code 31)') }
+        39      { return (T 'Treiber beschädigt oder fehlt (Code 39)') }
+        43      { return (T 'hat einen Fehler gemeldet (Code 43)') }
+        52      { return (T 'Signatur nicht prüfbar (Code 52)') }
+        default { return ((T 'Code {0}') -f $code) }
+    }
+}
+
+# Alle Geräte (auch nicht angeschlossene) mit ihrem Treiberpaket, dazu alle Pakete von Drittanbietern.
+# Schnellweg über die Registrierung (Enum -> Driver -> Class\...\InfPath); nur wenn das nicht lesbar ist,
+# Get-PnpDeviceProperty (deutlich langsamer). Keine Zwischenspeicherung: oem-Nummern können sich ändern.
+function Hole-TreiberInventur {
+    $alle = @(Get-PnpDevice -ErrorAction Stop)
+    $cache = @{}
+    $geraete = New-Object System.Collections.Generic.List[object]
+    $titel = T 'Treiber-Inventur'
+    $i = 0
+    foreach ($d in $alle) {
+        $i++
+        if ($i % 25 -eq 1 -or $i -eq $alle.Count) {
+            Write-Progress -Activity $titel -Status ((T 'Gerät {0} von {1}') -f $i, $alle.Count) -PercentComplete ([int](100 * $i / $alle.Count))
+        }
+        $inf = $null
+        $gelesen = $false
+        try {
+            $key = Get-Item -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + $d.InstanceId) -ErrorAction Stop
+            $drv = $key.GetValue('Driver')
+            $gelesen = $true
+            if ($drv) {
+                if (-not $cache.ContainsKey($drv)) {
+                    $ck = Get-Item -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + $drv) -ErrorAction SilentlyContinue
+                    $cache[$drv] = $(if ($ck) { $ck.GetValue('InfPath') } else { $null })
+                }
+                $inf = $cache[$drv]
+            }
+        } catch { }
+        if (-not $gelesen) {
+            try { $inf = (Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_DriverInfPath' -ErrorAction Stop).Data } catch { }
+        }
+        $da = $(if ($null -ne $d.Present) { [bool]$d.Present } else { "$($d.Status)" -ne 'Unknown' })
+        $geraete.Add([pscustomobject]@{
+            Klasse = "$($d.Class)"; Name = "$($d.FriendlyName)"; Status = "$($d.Status)"; Da = $da
+            Code = $d.ConfigManagerErrorCode; Paket = "$inf".ToLower(); Id = "$($d.InstanceId)"
+        })
+    }
+    Write-Progress -Activity $titel -Completed
+    $pakete = @(Get-WindowsDriver -Online -ErrorAction Stop)
+    return [pscustomobject]@{ Geraete = $geraete.ToArray(); Pakete = $pakete }
+}
+
+function Treiber-Familie($p) {
+    # Gleicher Anbieter + Klasse + Namensmuster. Ziffern im INF-Namen zählen nicht, "amdwin-" auch nicht:
+    # so landen AMD-Builds wie u0206168.inf und amdwin-u0412345.inf in derselben Familie.
+    $name = (Split-Path "$($p.OriginalFileName)" -Leaf).ToLower() -replace '^amdwin-', '' -replace '\d+', '#'
+    return ('{0}|{1}|{2}' -f "$($p.ProviderName)".ToLower(), "$($p.ClassName)".ToLower(), $name)
+}
+
+# Stufe je Paket: Auto (ohne jedes Gerät), Frage (nur nicht angeschlossene Geräte), Nie (Grund steht dabei).
+function Bewerte-Treiberpakete($inv) {
     $schutzKlassen = 'Printer', 'PrintQueue', 'Image'
     $schutzAnbieter = @('canon', 'hewlett', 'hp inc', 'epson', 'brother', 'lexmark', 'ricoh', 'xerox', 'kyocera', 'konica', 'oki')
     $druckerInfs = @()
@@ -1095,118 +1266,290 @@ function Modul-Treiber {
         $druckerInfs = @($dt | Where-Object InfPath | ForEach-Object { (Split-Path $_.InfPath -Leaf).ToLower() })
         $schutzAnbieter += @($dt | Where-Object { $_.Manufacturer -and $_.Manufacturer -notmatch '^Microsoft' } | ForEach-Object { $_.Manufacturer.ToLower() })
     } catch { }
-    $istDrucker = {
-        param($p)
-        ($schutzKlassen -contains $p.ClassName) -or
-        ($druckerInfs -contains (Split-Path $p.OriginalFileName -Leaf).ToLower()) -or
-        [bool]($schutzAnbieter | Where-Object { $_ -and "$($p.ProviderName)".ToLower().Contains($_) })
-    }
-    $datumFormat = T 'dd.MM.yyyy'
-    $zuDatum = { param($d) if ($d -is [datetime]) { $d.ToString($datumFormat) } elseif ($d) { "$d" } else { '' } }
+    $ausAnbieter = @($script:Cfg.TreiberAusnahmeAnbieter | Where-Object { $_ })
+    $ausPakete = @($script:Cfg.TreiberAusnahmePakete | Where-Object { $_ })
+    $ausIds = @($script:Cfg.TreiberAusnahmeIds | Where-Object { $_ })
 
+    $nachPaket = @{}
+    foreach ($g in $inv.Geraete) {
+        if ($g.Paket -notmatch '^oem\d+\.inf$') { continue }
+        if (-not $nachPaket.ContainsKey($g.Paket)) { $nachPaket[$g.Paket] = New-Object System.Collections.Generic.List[object] }
+        $nachPaket[$g.Paket].Add($g)
+    }
+    $liste = @(foreach ($p in $inv.Pakete) {
+        $k = "$($p.Driver)".ToLower()
+        $g = @(if ($nachPaket.ContainsKey($k)) { $nachPaket[$k] })
+        $original = Split-Path "$($p.OriginalFileName)" -Leaf
+        $anbieter = "$($p.ProviderName)"
+        $drucker = ($schutzKlassen -contains $p.ClassName) -or ($druckerInfs -contains $original.ToLower()) -or
+                   [bool]($schutzAnbieter | Where-Object { $_ -and $anbieter.ToLower().Contains($_) })
+        $ausnahme = (Passt-Teil $anbieter $ausAnbieter) -or (Passt-Muster $original $ausPakete) -or
+                    [bool]($g | Where-Object { Passt-Teil $_.Id $ausIds })
+        [pscustomobject]@{
+            Paket = $k; Original = $original; Anbieter = $anbieter; Klasse = "$($p.ClassName)"; Version = "$($p.Version)"
+            Datum = (Iso-Datum $p.Date); DatumWert = (Treiber-Datum $p.Date)
+            Da = @($g | Where-Object { $_.Da }).Count; Weg = @($g | Where-Object { -not $_.Da }).Count; Geraete = $g
+            Familie = (Treiber-Familie $p); IstDrucker = $drucker; IstAusnahme = $ausnahme; IstNeueste = $false
+            Stufe = ''; Grund = ''
+        }
+    })
+    # Je Familie mit Gerätezuordnung bleibt die neueste Version (z. B. ein vorinstalliertes Update), der benutzte Build sowieso.
+    foreach ($f in @($liste | Group-Object Familie | Where-Object Count -gt 1)) {
+        if (-not ($f.Group | Where-Object { ($_.Da + $_.Weg) -gt 0 })) { continue }
+        $neu = $f.Group | Sort-Object @{ Expression = { ZuVersion $_.Version }; Descending = $true }, @{ Expression = { $_.DatumWert }; Descending = $true } | Select-Object -First 1
+        $neu.IstNeueste = $true
+    }
+    foreach ($x in $liste) {
+        if ($x.Da -gt 0)                      { $x.Stufe = 'Nie'; $x.Grund = 'Benutzt' }
+        elseif ($x.Klasse -eq 'Extension')    { $x.Stufe = 'Nie'; $x.Grund = 'Extension' }
+        elseif ($x.Anbieter -match '^Microsoft') { $x.Stufe = 'Nie'; $x.Grund = 'Microsoft' }
+        elseif ($x.IstDrucker)                { $x.Stufe = 'Nie'; $x.Grund = 'Drucker' }
+        elseif ($x.IstAusnahme)               { $x.Stufe = 'Nie'; $x.Grund = 'Ausnahme' }
+        elseif ($x.IstNeueste)                { $x.Stufe = 'Nie'; $x.Grund = 'Neueste' }
+        elseif ($x.Weg -gt 0)                 { $x.Stufe = 'Frage'; $x.Grund = 'NurAlteGeraete' }
+        else                                  { $x.Stufe = 'Auto'; $x.Grund = 'OhneGeraet' }
+    }
+    return $liste
+}
+
+function Treiber-Grundtext($grund) {
+    switch ($grund) {
+        'Benutzt'        { return (T 'von angeschlossenem Gerät benutzt') }
+        'Extension'      { return (T 'Erweiterung (Extension), nur melden') }
+        'Microsoft'      { return (T 'Microsoft-Paket') }
+        'Drucker'        { return (T 'Drucker/Scanner') }
+        'Ausnahme'       { return (T 'Ausnahmeliste') }
+        'Neueste'        { return (T 'neueste Version der Familie') }
+        'NurAlteGeraete' { return (T 'nur nicht angeschlossene Geräte (Rückfrage)') }
+        'OhneGeraet'     { return (T 'ohne Gerät (wird entfernt)') }
+        default          { return "$grund" }
+    }
+}
+
+function Treiber-Spalten {
+    return @(
+        @{ n = (T 'Paket'); e = { $_.Paket } }, @{ n = (T 'Original'); e = { $_.Original } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
+        @{ n = (T 'Klasse'); e = { $_.Klasse } }, 'Version', @{ n = (T 'Datum'); e = { $_.Datum } },
+        @{ n = (T 'Geräte da/weg'); e = { '{0}/{1}' -f $_.Da, $_.Weg } }, @{ n = (T 'Bewertung'); e = { Treiber-Grundtext $_.Grund } })
+}
+
+# Pflicht vor jedem Löschen: aktuelle, gültige Sicherung (sonst Abbruch per Fehler, dann wird nichts gelöscht).
+function Sichere-TreiberPflicht {
+    Modul-TreiberBackup
+    $letzte = Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
+              Where-Object { Ist-GueltigeSicherung $_ } | Select-Object -First 1
+    if (-not $letzte) { throw (T 'Keine gültige Treiber-Sicherung gefunden, es wird nichts gelöscht.') }
+    Info ((T 'Sicherung: {0}') -f $letzte.FullName)
+}
+
+function Entferne-Treiberpakete($liste, [switch]$Deinstallieren) {
+    $anz = 0
+    foreach ($x in @($liste)) {
+        # Ohne /uninstall lehnt Windows Pakete ab, die noch gebraucht werden. /force wird bewusst nicht benutzt.
+        if ($Deinstallieren) { & pnputil.exe /delete-driver $x.Paket /uninstall *> $null } else { & pnputil.exe /delete-driver $x.Paket *> $null }
+        $code = $LASTEXITCODE
+        $weg = $code -eq 0 -or $code -eq 3010
+        if (-not $weg) {
+            # pnputil-Texte sind übersetzt: statt sie auszuwerten nachsehen, ob das Paket noch da ist (z. B. schon entfernt)
+            $noch = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue | Where-Object { "$($_.Driver)" -ieq $x.Paket -and (Split-Path "$($_.OriginalFileName)" -Leaf) -ieq $x.Original })
+            $weg = $noch.Count -eq 0
+        }
+        if ($code -eq 3010) { $script:NeustartEmpfohlen = $true }
+        if ($weg) { Gut ((T '{0} entfernt ({1}, {2}, {3}).') -f $x.Paket, $x.Original, $x.Anbieter, $x.Version); $script:Zaehler.Entfernt++; $anz++ }
+        else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $x.Paket, $code); $script:Zaehler.Behalten++ }
+    }
+    return $anz
+}
+
+function Pruefe-Wiederkehrer($inv) {
+    $frueher = @($script:Cfg.EntfernteProblemgeraete | Where-Object { $_ })
+    if ($frueher.Count -eq 0) { return }
+    foreach ($g in @($inv.Geraete | Where-Object { $_.Da -and $_.Name -and ($frueher -contains $_.Name) })) {
+        Hinweis ((T '"{0}" wurde früher entfernt und ist wieder da. Meist installiert eine Hersteller-App es neu (z. B. Armoury Crate oder die Audio-Software der Hauptplatine). Dauerhaft: Einstellungen > Apps > Installierte Apps, diese App deinstallieren, statt das Gerät immer wieder zu löschen.') -f $g.Name)
+    }
+}
+
+function Geister-Kandidaten($inv) {
+    $klassen = 'HIDClass', 'USB', 'Monitor', 'Keyboard', 'Mouse', 'WPD', 'Modem', 'XnaComposite', 'AudioEndpoint'
+    $druckerUsb = 'VID_(04A9|03F0|04B8|04F9|043D|05CA)'   # typische Drucker-Hersteller-IDs bleiben immer erhalten
+    $windows = 'WAN Miniport|MIDI|Volume ?Snapshot|Volume ?Shadow|RRAS|Remote Access|Microsoft'
+    $ausIds = @($script:Cfg.TreiberAusnahmeIds | Where-Object { $_ })
+    return @($inv.Geraete | Where-Object {
+        -not $_.Da -and $_.Klasse -in $klassen -and $_.Id -notmatch '^(ROOT|HTREE)\\' -and
+        $_.Id -notmatch $druckerUsb -and $_.Name -notmatch $windows -and -not (Passt-Teil $_.Id $ausIds)
+    } | Sort-Object Klasse, Name)
+}
+
+function Entferne-Geister($liste) {
+    $csv = Join-Path $logOrdner ('Geister_{0:yyyy-MM-dd_HH-mm}.csv' -f (Get-Date))
+    $liste | Select-Object Klasse, Name, Status, Id | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 -ErrorAction Stop
+    Info ((T 'Liste vorher gesichert: {0}') -f $csv)
+    foreach ($d in $liste) {
+        & pnputil.exe /remove-device $d.Id *> $null
+        if ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3010) { $script:Zaehler.Geister++ }
+    }
+    Gut ((T '{0} Geister-Einträge entfernt. Windows legt sie beim Anstecken neu an.') -f $script:Zaehler.Geister)
+}
+
+function Modul-Treiber {
     Unter (T 'Treiberbestand analysieren')
-    $plan = @()
-    $benutzt = @{}   # oemNN.inf -> Gerätenamen, die dieses Paket gerade verwenden
-    $geraete = @()
-    try {
-        $geraete = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object { "$($_.InfName)" -match '^oem\d+\.inf$' })
-        foreach ($g in $geraete) {
-            $k = "$($g.InfName)".ToLower()
-            if (-not $benutzt.ContainsKey($k)) { $benutzt[$k] = New-Object System.Collections.Generic.List[string] }
-            if ($g.DeviceName -and -not $benutzt[$k].Contains("$($g.DeviceName)")) { $benutzt[$k].Add("$($g.DeviceName)") }
-        }
-    } catch { Hinweis ((T 'Geräte-Zuordnung nicht lesbar, es wird nur nach Version entschieden: {0}') -f $_.Exception.Message) }
-
-    try {
-        $pakete = @(Get-WindowsDriver -Online -ErrorAction Stop)
-        $anzBenutzt = @($pakete | Where-Object { $benutzt.ContainsKey("$($_.Driver)".ToLower()) }).Count
-        Info ((T '{0} Treiberpakete von Drittanbietern gefunden, {1} davon werden von Geräten benutzt.') -f $pakete.Count, $anzBenutzt)
-        $familien = @($pakete | Group-Object { '{0}|{1}|{2}' -f (Split-Path $_.OriginalFileName -Leaf).ToLower(), $_.ClassName, "$($_.ProviderName)".ToLower() } | Where-Object Count -gt 1)
-        foreach ($f in $familien) {
-            $vergleichbar = -not ($f.Group | Where-Object { -not (Ist-Version $_.Version) })
-            $sortiert = @($f.Group | Sort-Object @{ Expression = { ZuVersion $_.Version }; Descending = $true }, @{ Expression = { $_.Date }; Descending = $true })
-            $nr = 0
-            foreach ($p in $sortiert) {
-                $nr++
-                $geraet = if ($benutzt.ContainsKey("$($p.Driver)".ToLower())) { ($benutzt["$($p.Driver)".ToLower()] | Select-Object -First 2) -join ', ' } else { '' }
-                $aktion = if (-not $vergleichbar) { 'Version' }
-                          elseif ($nr -eq 1)       { 'Neueste' }
-                          elseif (& $istDrucker $p) { 'Drucker' }
-                          elseif ($geraet)          { 'Benutzt' }
-                          else                      { 'Entfernen' }
-                $plan += [pscustomobject]@{
-                    Familie = Split-Path $p.OriginalFileName -Leaf; Paket = $p.Driver; Anbieter = $p.ProviderName; Klasse = $p.ClassName
-                    Version = $p.Version; Datum = (& $zuDatum $p.Date); Geraet = $geraet; Aktion = $aktion
-                }
-            }
-        }
-    } catch { Hinweis ((T 'Treiberanalyse fehlgeschlagen: {0}') -f $_.Exception.Message) }
-
-    $statusText = @{
-        Neueste   = T 'neueste Version, bleibt'
-        Drucker   = T 'Drucker/Scanner, bleibt'
-        Benutzt   = T 'von Gerät benutzt, bleibt'
-        Version   = T 'Version nicht vergleichbar, bleibt'
-        Entfernen = $(if ($NurAnzeigen) { T 'veraltet, würde entfernt' } else { T 'veraltet, wird entfernt' })
+    $inv = Hole-TreiberInventur
+    $bew = @(Bewerte-Treiberpakete $inv)
+    $vorher = $bew.Count
+    Info ((T '{0} Treiberpakete von Drittanbietern: {1} von angeschlossenen Geräten benutzt, {2} nur von nicht angeschlossenen, {3} ohne jedes Gerät.') -f
+          $vorher, @($bew | Where-Object { $_.Da -gt 0 }).Count, @($bew | Where-Object { $_.Da -eq 0 -and $_.Weg -gt 0 }).Count, @($bew | Where-Object { ($_.Da + $_.Weg) -eq 0 }).Count)
+    $auto = @($bew | Where-Object Stufe -eq 'Auto')
+    $frage = @($bew | Where-Object Stufe -eq 'Frage')
+    $ext = @($bew | Where-Object Grund -eq 'Extension')
+    $script:Zaehler.InBenutzung += @($bew | Where-Object Grund -eq 'Benutzt').Count
+    $script:Zaehler.Geschuetzt += @($bew | Where-Object { $_.Stufe -eq 'Nie' -and $_.Grund -ne 'Benutzt' }).Count
+    if ($ext.Count -gt 0) {
+        Info ((T '{0} Erweiterungs-Pakete (Klasse Extension): Windows ordnet sie keinem Gerät zu, sie sind aber oft an vorhandenen Geräten aktiv. Sie werden nur gemeldet, nie gelöscht: {1}') -f
+              $ext.Count, (($ext | ForEach-Object { '{0} ({1})' -f $_.Paket, $_.Anbieter }) -join ', '))
     }
-    $veraltet = @($plan | Where-Object Aktion -eq 'Entfernen')
-    if ($plan.Count -eq 0) { Gut (T 'Keine doppelten oder veralteten Paketversionen gefunden.') }
+    $kandidaten = @($auto + $frage)
+    if ($kandidaten.Count -eq 0) { Gut (T 'Keine Pakete ohne Gerät oder nur für nicht angeschlossene Geräte, die entfernt werden dürfen.') }
     else {
-        Info ((T '{0} Treiberfamilien mit mehreren Versionen. Übersicht (je Familie oben die neueste):') -f @($plan | Select-Object -ExpandProperty Familie -Unique).Count)
-        Tabelle $plan @(
-            @{ n = (T 'Treiber'); e = { $_.Familie } }, @{ n = (T 'Paket'); e = { $_.Paket } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
-            @{ n = 'Version'; e = { $_.Version } }, @{ n = (T 'Datum'); e = { $_.Datum } },
-            @{ n = (T 'Status'); e = { $statusText[$_.Aktion] } }, @{ n = (T 'Gerät'); e = { $_.Geraet } })
-        $script:Zaehler.InBenutzung += @($plan | Where-Object Aktion -eq 'Benutzt').Count
-        $script:Zaehler.Geschuetzt  += @($plan | Where-Object { $_.Aktion -in 'Drucker', 'Version' }).Count
-        if ($veraltet.Count -gt 0) { Hinweis ((T '{0} veraltete Paketversionen, die kein Gerät mehr benutzt.') -f $veraltet.Count) }
-        else { Gut (T 'Ältere Versionen sind alle noch in Benutzung oder geschützt, nichts zu entfernen.') }
+        Info ((T 'Entfernbar: {0} ohne jedes Gerät, {1} nur nach Rückfrage (Geräte zurzeit nicht angeschlossen):') -f $auto.Count, $frage.Count)
+        Tabelle ($kandidaten | Sort-Object Stufe, Anbieter, Original) (Treiber-Spalten)
     }
+    $ausgenommen = @($bew | Where-Object { $_.Grund -eq 'Ausnahme' })
+    if ($ausgenommen.Count -gt 0) { Info ((T '{0} Pakete stehen auf der Ausnahmeliste (Einstellungen [E], Punkt 6).') -f $ausgenommen.Count) }
 
     Unter (T 'Benutzte Treiber, die älter als 3 Jahre sind')
+    $datumFormat = T 'dd.MM.yyyy'
     $grenze = (Get-Date).AddYears(-3)
-    $alt = @($geraete | Where-Object { $_.DriverDate -is [datetime] -and $_.DriverDate -lt $grenze -and $_.DeviceName } |
-             Sort-Object DriverDate | Select-Object -First 15)
+    $geraeteCim = @()
+    try { $geraeteCim = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object { "$($_.InfName)" -match '^oem\d+\.inf$' }) } catch { }
+    $alt = @($geraeteCim | Where-Object { $_.DeviceName -and (Treiber-Datum $_.DriverDate) -and (Treiber-Datum $_.DriverDate) -lt $grenze } |
+             Sort-Object { Treiber-Datum $_.DriverDate } | Select-Object -First 15)
     if ($alt.Count -eq 0) { Gut (T 'Keine. Alle benutzten Drittanbieter-Treiber sind jünger als 3 Jahre.') }
     else {
         Info ((T '{0} Geräte nutzen einen Treiber älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):') -f $alt.Count)
         Tabelle $alt @(
             @{ n = (T 'Gerät'); e = { $_.DeviceName } }, @{ n = (T 'Anbieter'); e = { $_.DriverProviderName } },
-            @{ n = 'Version'; e = { $_.DriverVersion } }, @{ n = (T 'Datum'); e = { & $zuDatum $_.DriverDate } }, @{ n = (T 'Paket'); e = { $_.InfName } })
+            @{ n = 'Version'; e = { $_.DriverVersion } }, @{ n = (T 'Datum'); e = { $x = Treiber-Datum $_.DriverDate; if ($x) { $x.ToString($datumFormat) } } }, @{ n = (T 'Paket'); e = { $_.InfName } })
         Info (T 'Neuere Versionen: Modul "Treiber-Updates" prüft Windows Update; sonst auf der Seite des Geräte-Herstellers nachsehen.')
+        Info (T 'Das Datum dient nur zur Info, gelöscht wird nie nach Alter.')
     }
 
-    Sicher (T 'Geräteprüfung') {
-        $fehler = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.Status -eq 'Error' })
-        if ($fehler.Count -gt 0) { Hinweis (T 'Geräte mit Problemen:'); Tabelle $fehler @('Class', 'FriendlyName', 'InstanceId') }
-        else { Gut (T 'Keine Geräte mit Fehlerstatus.') }
-    }
+    Unter (T 'Geräte mit Problemen')
+    $problem = @($inv.Geraete | Where-Object { $_.Da -and $_.Status -ne 'OK' })
+    if ($problem.Count -gt 0) {
+        Hinweis ((T '{0} angeschlossene Geräte melden ein Problem:') -f $problem.Count)
+        Tabelle $problem @('Klasse', 'Name', 'Status', @{ n = (T 'Fehler'); e = { Geraete-Fehlertext $_.Code } }, @{ n = (T 'Paket'); e = { $_.Paket } })
+        Info (T 'Entfernen samt Treiberpaket: Modul "Problemgeräte" (nur im Menü).')
+    } else { Gut (T 'Keine Geräte mit Problemen.') }
+    Pruefe-Wiederkehrer $inv
 
     Unter (T 'Alte Treiberpakete entfernen')
-    if ($veraltet.Count -eq 0) { Info (T 'Nichts zu entfernen.') }
-    elseif ($NurAnzeigen)      { Info (T 'Übersprungen (Nur anzeigen).') }
+    if ($kandidaten.Count -eq 0) { Info (T 'Nichts zu entfernen.') }
+    elseif ($NurAnzeigen) { Info ((T 'Nur anzeigen: {0} würden entfernt, {1} nur nach Rückfrage.') -f $auto.Count, $frage.Count) }
     else {
-        Modul-TreiberBackup   # schlägt die Sicherung fehl, wird nichts gelöscht
-        foreach ($p in $veraltet) {
-            # Ohne /force: Windows verweigert das Löschen, wenn das Paket doch noch gebraucht wird
-            & pnputil.exe /delete-driver $p.Paket *> $null
-            if ($LASTEXITCODE -eq 0) { Gut ((T '{0} entfernt ({1}, {2}).') -f $p.Paket, $p.Anbieter, $p.Version); $script:Zaehler.Entfernt++ }
-            else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $p.Paket, $LASTEXITCODE); $script:Zaehler.Behalten++ }
+        $wahl = @()
+        if ($auto.Count -gt 0) {
+            if ($Unbeaufsichtigt) { $wahl += $auto }
+            elseif (JaNein ((T '{0} Pakete ohne jedes Gerät entfernen (vorher wird gesichert)?') -f $auto.Count)) { $wahl += $auto }
+        }
+        if ($frage.Count -gt 0) {
+            if ($Unbeaufsichtigt) { Info ((T '{0} Pakete für nicht angeschlossene Geräte bleiben (nur mit Rückfrage im Menü).') -f $frage.Count) }
+            else {
+                Write-Host (T 'Pakete, deren Geräte zurzeit nicht angeschlossen sind (z. B. Handy, Drucker, USB-Stick):')
+                $n = 0
+                foreach ($x in $frage) { $n++; Write-Host ('  [{0}] {1}  {2}  {3}  {4}  ({5})' -f $n, $x.Paket, $x.Original, $x.Anbieter, $x.Version, ((@($x.Geraete | ForEach-Object Name | Where-Object { $_ } | Select-Object -Unique -First 2)) -join ', ')) }
+                $nummern = Lese-Nummern (Read-Host (T 'Welche entfernen? Nummern (z. B. 1,3-5), A = alle, Enter = keine')) $frage.Count
+                foreach ($i in $nummern) { $wahl += $frage[$i - 1] }
+            }
+        }
+        if ($wahl.Count -eq 0) { Info (T 'Nichts ausgewählt, nichts entfernt.') }
+        else {
+            Sichere-TreiberPflicht   # schlägt die Sicherung fehl, endet das Modul hier und es wird nichts gelöscht
+            $anz = Entferne-Treiberpakete $wahl
+            $nachher = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue).Count
+            Info ((T 'Treiberpakete vorher {0}, nachher {1} ({2} entfernt).') -f $vorher, $nachher, $anz)
+            if ($anz -gt 0) {
+                $script:NeustartEmpfohlen = $true
+                Info (T 'Nach dem Neustart Ton, Maus, Tastatur und andere Geräte kurz testen. Rückgängig: Sicherung entpacken, dann pnputil /add-driver "<Ordner>\*.inf" /subdirs /install')
+            }
         }
     }
 
-    if ($GeisterEntfernen) {
-        Unter (T 'Nicht angeschlossene Geräte-Einträge entfernen')
-        $klassen = 'HIDClass', 'USB', 'Monitor', 'Keyboard', 'Mouse', 'WPD', 'Modem', 'XnaComposite'
-        $druckerUsb = 'VID_(04A9|03F0|04B8|04F9|043D|05CA)'   # typische Drucker-Hersteller-IDs bleiben immer erhalten
-        $liste = @(Get-PnpDevice -ErrorAction SilentlyContinue |
-                   Where-Object { $_.Status -eq 'Unknown' -and $_.Class -in $klassen -and $_.InstanceId -notmatch $druckerUsb })
-        if ($NurAnzeigen) { Info ((T '{0} Einträge würden entfernt.') -f $liste.Count) }
-        else {
-            foreach ($d in $liste) { & pnputil.exe /remove-device $d.InstanceId *> $null; if ($LASTEXITCODE -eq 0) { $script:Zaehler.Geister++ } }
-            Gut ((T '{0} Geister-Einträge entfernt. Windows legt sie beim Anstecken neu an.') -f $script:Zaehler.Geister)
-        }
+    Unter (T 'Nicht angeschlossene Geräte-Einträge (Geister)')
+    $geister = @(Geister-Kandidaten $inv)
+    if ($geister.Count -eq 0) { Gut (T 'Keine entfernbaren Geister-Einträge.') }
+    else {
+        Info ((T '{0} Einträge nicht angeschlossener Geräte (USB, HID, Monitor, Audio-Endpunkte u. a.; Windows-eigene Einträge, Drucker und Ausnahmen bleiben außen vor).') -f $geister.Count)
+        if ($NurAnzeigen) { Tabelle ($geister | Select-Object -First 30) @('Klasse', 'Name', 'Id') }
+        elseif ($GeisterEntfernen -or (-not $Unbeaufsichtigt -and (JaNein (T 'Diese Einträge entfernen (Liste wird vorher als CSV gesichert)?')))) { Entferne-Geister $geister }
+        else { Info (T 'Nicht entfernt. Entfernen: hier mit j bestätigen oder Parameter -GeisterEntfernen.') }
     }
+}
+
+function Modul-TreiberInventur {
+    $inv = Hole-TreiberInventur
+    $bew = @(Bewerte-Treiberpakete $inv)
+    $abschnitte = @(
+        @{ Titel = (T '1. Geister: nicht angeschlossene Geräte'); Daten = @($inv.Geraete | Where-Object { -not $_.Da } | Sort-Object Klasse, Name); Spalten = @('Klasse', 'Name', 'Paket', 'Id') },
+        @{ Titel = (T '2. Angeschlossene Geräte mit Fehler oder deaktiviert'); Daten = @($inv.Geraete | Where-Object { $_.Da -and $_.Status -ne 'OK' } | Sort-Object Klasse, Name); Spalten = @('Klasse', 'Name', 'Status', @{ n = (T 'Fehler'); e = { Geraete-Fehlertext $_.Code } }, 'Paket', 'Id') },
+        @{ Titel = (T '3. Pakete ohne Gerät (0/0)'); Daten = @($bew | Where-Object { ($_.Da + $_.Weg) -eq 0 } | Sort-Object Anbieter, Original); Spalten = (Treiber-Spalten) },
+        @{ Titel = (T '4. Pakete nur mit nicht angeschlossenen Geräten'); Daten = @($bew | Where-Object { $_.Da -eq 0 -and $_.Weg -gt 0 } | Sort-Object Anbieter, Original); Spalten = (Treiber-Spalten) },
+        @{ Titel = (T '5. Pakete in Benutzung'); Daten = @($bew | Where-Object { $_.Da -gt 0 } | Sort-Object Anbieter, Original); Spalten = (Treiber-Spalten) }
+    )
+    $text = New-Object System.Text.StringBuilder
+    [void]$text.AppendLine(((T 'Treiber-Inventur {0}, {1}') -f $env:COMPUTERNAME, (Get-Date).ToString('yyyy-MM-dd HH:mm')))
+    [void]$text.AppendLine(((T 'Geräte: {0}, davon nicht angeschlossen: {1}. Treiberpakete von Drittanbietern: {2}.') -f $inv.Geraete.Count, @($inv.Geraete | Where-Object { -not $_.Da }).Count, $bew.Count))
+    [void]$text.AppendLine(((T 'Bewertung: {0} ohne Gerät (würden entfernt), {1} nur nach Rückfrage, {2} bleiben.') -f @($bew | Where-Object Stufe -eq 'Auto').Count, @($bew | Where-Object Stufe -eq 'Frage').Count, @($bew | Where-Object Stufe -eq 'Nie').Count))
+    foreach ($a in $abschnitte) {
+        Info ('{0}: {1}' -f $a.Titel, $a.Daten.Count)
+        [void]$text.AppendLine('')
+        [void]$text.AppendLine(('== {0} ({1}) ==' -f $a.Titel, $a.Daten.Count))
+        if ($a.Daten.Count -gt 0) { [void]$text.AppendLine(($a.Daten | Format-Table $a.Spalten -AutoSize | Out-String -Width 400).TrimEnd()) }
+    }
+    if (-not (Test-Path -LiteralPath $logOrdner)) { New-Item -ItemType Directory -Path $logOrdner -Force | Out-Null }
+    $basis = Join-Path $logOrdner ('Treiber-Inventur_{0:yyyy-MM-dd_HH-mm}' -f (Get-Date))
+    Set-Content -LiteralPath "$basis.txt" -Value $text.ToString() -Encoding UTF8 -ErrorAction Stop
+    $bew | Select-Object Paket, Original, Anbieter, Klasse, Version, Datum, Da, Weg, Stufe, @{ n = 'Bewertung'; e = { Treiber-Grundtext $_.Grund } } |
+        Export-Csv -LiteralPath "$basis.csv" -NoTypeInformation -Encoding UTF8 -Delimiter ((Get-Culture).TextInfo.ListSeparator) -ErrorAction Stop
+    Gut ((T 'Bericht: {0}.txt (Pakete zusätzlich als CSV für Excel)') -f $basis)
+    Pruefe-Wiederkehrer $inv
+}
+
+function Modul-Problemgeraete {
+    $inv = Hole-TreiberInventur
+    $bew = @(Bewerte-Treiberpakete $inv)
+    Pruefe-Wiederkehrer $inv
+    $liste = @($inv.Geraete | Where-Object { $_.Da -and $_.Status -ne 'OK' } | Sort-Object Klasse, Name)
+    if ($liste.Count -eq 0) { Gut (T 'Keine angeschlossenen Geräte mit Problemen.'); return }
+    $n = 0
+    $zeilen = foreach ($g in $liste) { $n++; [pscustomobject]@{ Nr = $n; Klasse = $g.Klasse; Name = $g.Name; Fehler = (Geraete-Fehlertext $g.Code); Paket = $g.Paket } }
+    Tabelle @($zeilen) @('Nr', @{ n = (T 'Klasse'); e = { $_.Klasse } }, 'Name', @{ n = (T 'Fehler'); e = { $_.Fehler } }, @{ n = (T 'Paket'); e = { $_.Paket } })
+    Info (T 'Bei "kein Treiber (Code 28)" hilft Entfernen nicht, dann besser Modul "Treiber-Updates" oder die Seite des Herstellers.')
+    if ($NurAnzeigen) { Info (T 'Übersprungen (Nur anzeigen).'); return }
+    $nummern = Lese-Nummern (Read-Host (T 'Welche Geräte samt Treiberpaket entfernen? Nummern (z. B. 1,3), Enter = keine')) $liste.Count
+    if ($nummern.Count -eq 0) { Info (T 'Nichts ausgewählt.'); return }
+    $wahl = @(foreach ($i in $nummern) { $liste[$i - 1] })
+    foreach ($g in $wahl) { Info ('{0} ({1}) - {2}' -f $g.Name, $g.Klasse, $g.Id) }
+    if (-not (JaNein ((T '{0} Gerät(e) entfernen? Vorher wird gesichert.') -f $wahl.Count))) { Info (T 'Abgebrochen, nichts geändert.'); return }
+    Sichere-TreiberPflicht
+    $namen = @($script:Cfg.EntfernteProblemgeraete | Where-Object { $_ })
+    foreach ($g in $wahl) {
+        & pnputil.exe /remove-device $g.Id *> $null
+        $code = $LASTEXITCODE
+        if ($code -eq 0 -or $code -eq 3010) { Gut ((T 'Gerät entfernt: {0}') -f $g.Name) }
+        else { Hinweis ((T 'Gerät nicht entfernt (Code {0}): {1}') -f $code, $g.Name); continue }
+        if ($g.Name) { $namen = @(@($namen) + $g.Name | Select-Object -Unique | Select-Object -Last 20) }
+        if ($g.Paket -notmatch '^oem\d+\.inf$') { continue }   # Windows-eigener Treiber: Paket bleibt
+        $pk = $bew | Where-Object { $_.Paket -eq $g.Paket } | Select-Object -First 1
+        $andere = @($inv.Geraete | Where-Object { $_.Paket -eq $g.Paket -and $_.Da -and $_.Id -ne $g.Id })
+        if (-not $pk) { continue }
+        if ($andere.Count -gt 0) { Info ((T 'Paket {0} bleibt: noch von {1} benutzt.') -f $g.Paket, (($andere | Select-Object -First 2 | ForEach-Object Name) -join ', ')); continue }
+        if ($pk.Klasse -eq 'Extension' -or $pk.Anbieter -match '^Microsoft' -or $pk.IstDrucker -or $pk.IstAusnahme) { Info ((T 'Paket {0} bleibt (geschützt).') -f $g.Paket); continue }
+        [void](Entferne-Treiberpakete @($pk) -Deinstallieren)
+    }
+    $script:Cfg.EntfernteProblemgeraete = $namen
+    [void](Speichere-Cfg)
+    $script:NeustartEmpfohlen = $true
+    Info (T 'Taucht ein entferntes Gerät nach dem Neustart wieder auf, installiert es meist eine Hersteller-App neu. Dann die App unter Einstellungen > Apps > Installierte Apps deinstallieren.')
 }
 
 function Installiere-Updates($typ, $name, $spalten) {
@@ -1232,13 +1575,14 @@ function Modul-TreiberUpdate {
     $zeilen = foreach ($x in $u) {
         $neuVer = if ("$($x.Title)" -match '(\d+(\.\d+){1,3})\s*$') { $Matches[1] } else { '' }
         $neuDat = ''
-        try { if ($x.DriverVerDate) { $neuDat = ([datetime]$x.DriverVerDate).ToString($datumFormat) } } catch { }
+        $nd = Treiber-Datum $x.DriverVerDate
+        if ($nd) { $neuDat = $nd.ToString($datumFormat) }
         $hw = "$($x.DriverHardwareID)"
         $jetzt = if ($hw) { $inst | Where-Object { "$($_.HardWareID)".StartsWith($hw, [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1 }
         [pscustomobject]@{
             Geraet    = $(if ($x.DriverModel) { "$($x.DriverModel)" } else { "$($x.Title)" })
             Anbieter  = "$($x.DriverProvider)"
-            Jetzt     = $(if ($jetzt) { '{0} ({1})' -f $jetzt.DriverVersion, $(if ($jetzt.DriverDate -is [datetime]) { $jetzt.DriverDate.ToString($datumFormat) } else { '?' }) } else { '?' })
+            Jetzt     = $(if ($jetzt) { $jd = Treiber-Datum $jetzt.DriverDate; '{0} ({1})' -f $jetzt.DriverVersion, $(if ($jd) { $jd.ToString($datumFormat) } else { '?' }) } else { '?' })
             Neu       = ('{0} ({1})' -f $(if ($neuVer) { $neuVer } else { '?' }), $(if ($neuDat) { $neuDat } else { '?' })).Trim()
             Groesse   = $x.Size
         }
@@ -1247,7 +1591,10 @@ function Modul-TreiberUpdate {
         @{ n = (T 'Gerät'); e = { $_.Geraet } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
         @{ n = (T 'Installiert'); e = { $_.Jetzt } }, @{ n = (T 'Neu'); e = { $_.Neu } }, @{ n = (T 'Größe'); e = { $_.Groesse } })
     Info (T '"?" = nicht eindeutig zuzuordnen; Windows wählt beim Installieren selbst das passende Gerät.')
-    if (-not $NurAnzeigen) { Install-WindowsUpdate -MicrosoftUpdate -UpdateType Driver -AcceptAll -IgnoreReboot }
+    if (-not $NurAnzeigen) {
+        Install-WindowsUpdate -MicrosoftUpdate -UpdateType Driver -AcceptAll -IgnoreReboot
+        Info (T 'Die alten Versionen räumt das Modul "Treiber aufräumen" beim nächsten Lauf weg (nach Sicherung).')
+    }
 }
 function Modul-WinUpdate     { Installiere-Updates 'Software' (T 'Windows-Updates') @('KB', 'Title', 'Size') }
 
@@ -2291,6 +2638,24 @@ function Bearbeite-Einstellungen {
     $up = (Read-Host ((T 'Aktuell: {0}. J = ja, N = nein (Enter = unverändert)') -f $(if ($script:Cfg.UpdatePruefung) { T 'ja' } else { T 'nein' }))).Trim()
     if ($up -match '^(j|y)') { $script:Cfg.UpdatePruefung = $true; $geaendert = $true }
     elseif ($up -match '^n') { $script:Cfg.UpdatePruefung = $false; $script:Cfg.UpdateVerfuegbar = $null; $geaendert = $true }
+    Write-Host ''
+    Write-Host (T '6) Treiber: Sicherungsziel und Ausnahmen') -ForegroundColor White
+    Write-Host (T 'Pakete auf der Ausnahmeliste werden nie gelöscht. Ausgenommene Laufwerke dürfen trotzdem Sicherungsziel sein.')
+    $bz = Read-Host ((T 'Ordner für Treiber-Sicherungen [{0}] (- = Standard, Enter = unverändert)') -f $backupOrdner)
+    if (-not [string]::IsNullOrWhiteSpace($bz)) {
+        $script:Cfg.TreiberBackupOrdner = $(if ($bz.Trim() -eq '-') { $null } else { $bz.Trim().Trim('"') })
+        $script:backupOrdner = $(if ($script:Cfg.TreiberBackupOrdner) { $script:Cfg.TreiberBackupOrdner } else { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Wartung-Backups' })
+        $geaendert = $true
+    }
+    foreach ($e in @(@('TreiberAusnahmeAnbieter', 'Anbieter (Teil des Namens, z. B. Samsung)'),
+                     @('TreiberAusnahmePakete', 'Original-INF-Namen (Platzhalter * erlaubt, z. B. ssudbus*.inf; keine oemNN.inf, die Nummern wechseln)'),
+                     @('TreiberAusnahmeIds', 'Geräte-IDs (Teil, z. B. VID_04E8)'))) {
+        $jetzt = @($script:Cfg[$e[0]])
+        $w = Read-Host ((T '{0} [{1}] (Komma-Liste, - = leer, Enter = unverändert)') -f (T $e[1]), $(if ($jetzt.Count -gt 0) { $jetzt -join ', ' } else { T 'keine' }))
+        if ([string]::IsNullOrWhiteSpace($w)) { continue }
+        $script:Cfg[$e[0]] = @(if ($w.Trim() -ne '-') { $w -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique })
+        $geaendert = $true
+    }
     if ($geaendert) { if (Speichere-Cfg) { Gut (T 'Einstellungen gespeichert.') } else { Hinweis (T 'Einstellungen konnten nicht gespeichert werden.') } }
     Start-Sleep -Seconds 2
 }
@@ -2361,11 +2726,11 @@ function Zeige-Zusammenfassung {
         @{ n = (T 'Modul'); e = { $_.Modul } }, @{ n = (T 'Status'); e = { T $_.Status } },
         @{ n = (T 'Hinweise'); e = { $_.Hinweise } }, @{ n = (T 'Dauer'); e = { $_.Dauer } })
     if ($script:Ergebnis | Where-Object { $_.Id -eq 'Treiber' }) {
-        Info ((T 'Alte Treiberpakete entfernt:       {0}') -f $script:Zaehler.Entfernt)
-        Info ((T 'Pakete in Benutzung (behalten):    {0}') -f $script:Zaehler.Behalten)
-        Info ((T 'Ältere Versionen, von Geräten benutzt: {0}') -f $script:Zaehler.InBenutzung)
-        Info ((T 'Ältere Versionen, geschützt:        {0}') -f $script:Zaehler.Geschuetzt)
-        if ($GeisterEntfernen) { Info ((T 'Geister-Einträge entfernt:         {0}') -f $script:Zaehler.Geister) }
+        Info ((T 'Treiberpakete entfernt:            {0}') -f $script:Zaehler.Entfernt)
+        Info ((T 'Löschen von Windows abgelehnt:     {0}') -f $script:Zaehler.Behalten)
+        Info ((T 'Pakete von Geräten benutzt:        {0}') -f $script:Zaehler.InBenutzung)
+        Info ((T 'Pakete geschützt (Extension, Microsoft, Drucker, Ausnahme, neueste): {0}') -f $script:Zaehler.Geschuetzt)
+        if ($script:Zaehler.Geister -gt 0) { Info ((T 'Geister-Einträge entfernt:         {0}') -f $script:Zaehler.Geister) }
     }
     if ($script:Ergebnis | Where-Object { $_.Status -eq 'Fehler' }) { Hinweis (T 'Mindestens ein Modul ist fehlgeschlagen (Details im Protokoll).') }
     Zeige-Vergleich

@@ -55,7 +55,7 @@ Start-Wartung.bat -ComputerName PC1,PC2
 
 Parameter names are German: `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = unattended, `-Module` = modules, `-AufgabeEinrichten` = set up scheduled task, `-MitZeitplan` = every 4 weeks, `-Startmodus` = restart mode, `-Sprache` = language, `-SelbstUpdate` = self-update, `-ComputerName` = read-only status of other Windows PCs (needs PowerShell remoting there: `Enable-PSRemoting`). All are described in the header of `Wartung.ps1` (or `Get-Help .\Wartung.ps1 -Full`).
 
-Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Documents\Wartung-Backups`.
+Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Documents\Wartung-Backups` (changeable under [E] > 6).
 
 ### Self-update
 
@@ -69,8 +69,10 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 |---|---|
 | Restore point (`Restore`) * | Creates a restore point first |
 | Driver backup (`TreiberBackup`) | Exports all third-party drivers |
-| Driver cleanup (`Treiber`) * | Removes outdated, unused driver packages (with backup) |
+| Driver cleanup (`Treiber`) * | Removes driver packages without a device, asks for packages of devices not connected, optionally removes ghost devices (with backup) |
 | Driver updates (`TreiberUpdate`) * | New drivers from Windows Update |
+| Driver inventory (`TreiberInventur`) | Report with devices and packages in 5 sections, as TXT + CSV in `Documents\Wartung-Logs` (display only) |
+| Problem devices (`Problemgeraete`), interactive | Connected devices with an error: choose, back up, remove the device and its driver package |
 | Windows updates (`WinUpdate`) | Software updates from Windows Update |
 | Repair Windows Update (`WUReparatur`), interactive | Stops the update services, renames the update cache (`SoftwareDistribution`, `catroot2`) to `.old`, starts the services again |
 | Programs (`Winget`) * | Updates programs and Store apps with winget, plus Chocolatey and Scoop if installed |
@@ -106,11 +108,21 @@ Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.js
 
 ## Driver cleanup: how it decides
 
-1. All third-party driver packages are read and matched to the devices that currently use them.
-2. Packages with the same original INF, class and provider form a family. The highest version is always kept.
-3. An older version is removed only if **no device** uses it, it is **not a printer/scanner driver** and the version numbers can be compared cleanly.
-4. A driver backup is made before removal. Packages are deleted without `/force`, so Windows refuses if a package is still needed.
-5. In addition, drivers in use that are older than 3 years are listed (information only, nothing is changed).
+1. All devices, also those not connected right now, are matched to their driver package. Every run starts from a fresh inventory; `oemNN.inf` numbers are never stored, because Windows reuses them.
+2. Each third-party package gets one of three levels:
+   - **removed** (without asking in unattended runs, with one question in the menu): no device at all uses it (0/0);
+   - **only after asking** (menu only): only devices that are not connected use it (e.g. a phone or printer);
+   - **never**: used by a connected device, class `Extension` (Windows maps extensions to no device although they are active, so they are only reported), Microsoft packages, printer/scanner drivers, the exception list, and the newest version of a driver family that belongs to a device.
+3. A driver family is provider + class + INF name pattern (digits do not count), so AMD builds like `u0206168.inf` and `amdwin-u0412345.inf` are one family.
+4. Before anything is deleted a driver backup must exist (folder selectable under [E] > 6, also on a drive excluded from maintenance). Without a valid backup nothing is deleted.
+5. Packages are deleted with `pnputil /delete-driver` without `/uninstall` and without `/force`, so Windows refuses packages that are still needed. Exit codes 0 and 3010 count as success; the pnputil text is not evaluated because it is translated.
+6. Ghost devices (USB, HID, monitor, audio endpoints and similar that are not connected) are removed only after asking or with `-GeisterEntfernen`. Windows entries (WAN miniport, MIDI, volume snapshots, RRAS), printers and the exception list stay. The list is saved as CSV first.
+7. Driver dates are shown as YYYY-MM-DD and are for information only. Nothing is deleted because of its age.
+8. Dry run: `-NurAnzeigen` or `-WhatIf`. The log shows the number of packages before and after.
+
+Exception list ([E] > 6): providers (part of the name), original INF names (`*` allowed) and device IDs (part, e.g. `VID_04E8`). Packages that match are never deleted.
+
+To undo: unpack the backup ZIP, then `pnputil /add-driver "<folder>\*.inf" /subdirs /install`. If a removed problem device (e.g. an audio effects component) comes back after a restart, a manufacturer app usually installed it again; uninstall that app under Settings > Apps > Installed apps.
 
 The **Driver updates** module shows the installed and the new version side by side for each update offered by Windows Update.
 
@@ -151,7 +163,8 @@ It asks for administrator rights itself (sudo or doas). Always start it with `sh
 | Apps (`Apps`) * | Flatpak and Snap apps |
 | Firmware updates (`Firmware`) * | BIOS/device firmware via fwupd, installed only after asking |
 | Old packages and kernels (`Pakete`) * | Unneeded packages and old kernels (apt, dnf, Void with vkpurge); orphans on Arch, Void and Solus after asking |
-| Drivers and firmware (`Treiber`) * | Devices without a driver, missing firmware, DKMS modules not built for the running kernel, `ubuntu-drivers`/`mhwd` if present (display only) |
+| Drivers and firmware (`Treiber`) * | Devices without a driver, missing firmware, DKMS modules not built for the running kernel or left from removed kernels, `ubuntu-drivers`/`mhwd` if present; removes leftover module folders of removed kernels (backup as tar.gz first; only where the package system can confirm it, i.e. apt, dnf, zypper, pacman) |
+| Driver inventory (`TreiberInventur`) | Report: devices without a driver, missing firmware, module folders, DKMS, devices with a driver, modules outside the kernel (display only) |
 | Repair package management (`Reparatur`), interactive | Half-finished installs, stale lock, cache, package database (per package system) |
 | Virus scan (`Virenscan`) | ClamAV, if installed: updates signatures, scans Downloads and `/tmp`, deletes nothing |
 | Security check (`Sicherheit`) * | Firewall, Secure Boot, disk encryption, TPM, automatic updates, SSH server, AppArmor/SELinux |
@@ -276,7 +289,7 @@ Start-Wartung.bat -ComputerName PC1,PC2
 
 `-ComputerName` fragt den Status anderer Windows-PCs nur lesend ab (dort muss PowerShell-Remoting an sein: `Enable-PSRemoting`). Alle Parameter mit Beschreibung stehen im Kopfkommentar von `Wartung.ps1` (oder `Get-Help .\Wartung.ps1 -Full`).
 
-Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sicherungen unter `Dokumente\Wartung-Backups`.
+Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sicherungen unter `Dokumente\Wartung-Backups` (änderbar unter [E] > 6).
 
 ### Selbst-Update
 
@@ -290,8 +303,10 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 |---|---|
 | Wiederherstellungspunkt (`Restore`) * | Legt zuerst einen Wiederherstellungspunkt an |
 | Treiber-Sicherung (`TreiberBackup`) | Exportiert alle Fremdtreiber |
-| Treiber aufräumen (`Treiber`) * | Entfernt veraltete, unbenutzte Treiberpakete (mit Sicherung) |
+| Treiber aufräumen (`Treiber`) * | Entfernt Treiberpakete ohne Gerät, fragt bei Paketen nicht angeschlossener Geräte nach, entfernt auf Wunsch Geister-Geräte (mit Sicherung) |
 | Treiber-Updates (`TreiberUpdate`) * | Neue Treiber über Windows Update |
+| Treiber-Inventur (`TreiberInventur`) | Bericht mit Geräten und Paketen in 5 Abschnitten, als TXT + CSV in `Dokumente\Wartung-Logs` (nur Anzeige) |
+| Problemgeräte (`Problemgeraete`), interaktiv | Angeschlossene Geräte mit Fehler: auswählen, sichern, Gerät samt Treiberpaket entfernen |
 | Windows-Updates (`WinUpdate`) | Software-Updates über Windows Update |
 | Windows Update reparieren (`WUReparatur`), interaktiv | Stoppt die Update-Dienste, benennt den Update-Cache (`SoftwareDistribution`, `catroot2`) in `.old` um und startet die Dienste wieder |
 | Programme (`Winget`) * | Aktualisiert Programme und Store-Apps per winget, dazu Chocolatey und Scoop, falls installiert |
@@ -362,7 +377,8 @@ Administratorrechte fordert es selbst an (sudo oder doas). Immer mit `sh ...` st
 | Apps (`Apps`) * | Flatpak- und Snap-Apps |
 | Firmware-Updates (`Firmware`) * | BIOS-/Geräte-Firmware über fwupd, Installation nur nach Rückfrage |
 | Alte Pakete und Kernel (`Pakete`) * | Überflüssige Pakete und alte Kernel (apt, dnf, Void mit vkpurge); bei Arch, Void und Solus verwaiste Pakete nach Rückfrage |
-| Treiber und Firmware (`Treiber`) * | Geräte ohne Treiber, fehlende Firmware, DKMS-Module, die für den laufenden Kernel fehlen, `ubuntu-drivers`/`mhwd` falls vorhanden (nur Anzeige) |
+| Treiber und Firmware (`Treiber`) * | Geräte ohne Treiber, fehlende Firmware, DKMS-Module, die für den laufenden Kernel fehlen oder von entfernten Kerneln übrig sind, `ubuntu-drivers`/`mhwd` falls vorhanden; entfernt übrig gebliebene Modul-Ordner entfernter Kernel (vorher Sicherung als tar.gz; nur wo das Paketsystem es bestätigen kann: apt, dnf, zypper, pacman) |
+| Treiber-Inventur (`TreiberInventur`) | Bericht: Geräte ohne Treiber, fehlende Firmware, Modul-Ordner, DKMS, Geräte mit Treiber, Module außerhalb des Kernels (nur Anzeige) |
 | Paketverwaltung reparieren (`Reparatur`), interaktiv | Halb fertige Installationen, alte Sperre, Cache, Paketdatenbank (je nach Paketsystem) |
 | Virenscan (`Virenscan`) | ClamAV, falls installiert: Signaturen aktualisieren, Downloads und `/tmp` prüfen, löscht nichts |
 | Sicherheits-Check (`Sicherheit`) * | Firewall, Secure Boot, Verschlüsselung, TPM, automatische Updates, SSH-Server, AppArmor/SELinux |
@@ -420,11 +436,21 @@ Im Code steht jeder Text auf Deutsch in `T '...'`. Die englische Fassung steht i
 
 ## Treiber aufräumen: so wird entschieden
 
-1. Alle Treiberpakete von Drittanbietern werden gelesen und den Geräten zugeordnet, die sie gerade benutzen.
-2. Pakete mit gleichem Original-INF, gleicher Klasse und gleichem Anbieter bilden eine Familie. Die höchste Version bleibt immer.
-3. Eine ältere Version wird nur entfernt, wenn **kein Gerät** sie benutzt, sie **kein Drucker-/Scanner-Treiber** ist und sich die Versionsnummern sauber vergleichen lassen.
-4. Vor dem Entfernen wird eine Treiber-Sicherung angelegt. Gelöscht wird ohne `/force`, Windows verweigert also das Löschen, wenn ein Paket doch noch gebraucht wird.
-5. Zusätzlich listet das Modul benutzte Treiber auf, die älter als 3 Jahre sind (nur zur Info, nichts wird geändert).
+1. Alle Geräte, auch gerade nicht angeschlossene, werden ihrem Treiberpaket zugeordnet. Jeder Lauf beginnt mit einer frischen Inventur; `oemNN.inf`-Nummern werden nie gespeichert, weil Windows sie neu vergibt.
+2. Jedes Paket eines Drittanbieters bekommt eine von drei Stufen:
+   - **wird entfernt** (unbeaufsichtigt ohne Rückfrage, im Menü mit einer Frage): kein Gerät benutzt es (0/0);
+   - **nur nach Rückfrage** (nur im Menü): nur nicht angeschlossene Geräte benutzen es (z. B. Handy oder Drucker);
+   - **nie**: von einem angeschlossenen Gerät benutzt, Klasse `Extension` (Windows ordnet Erweiterungen keinem Gerät zu, obwohl sie aktiv sind; sie werden nur gemeldet), Microsoft-Pakete, Drucker-/Scanner-Treiber, die Ausnahmeliste und die neueste Version einer Treiberfamilie, die zu einem Gerät gehört.
+3. Eine Treiberfamilie ist Anbieter + Klasse + Muster des INF-Namens (Ziffern zählen nicht). So sind AMD-Builds wie `u0206168.inf` und `amdwin-u0412345.inf` eine Familie.
+4. Vor jedem Löschen muss eine Treiber-Sicherung vorliegen (Ordner wählbar unter [E] > 6, auch auf einem von der Wartung ausgenommenen Laufwerk). Ohne gültige Sicherung wird nichts gelöscht.
+5. Gelöscht wird mit `pnputil /delete-driver` ohne `/uninstall` und ohne `/force`, Windows lehnt also Pakete ab, die noch gebraucht werden. Exit-Code 0 und 3010 gelten als Erfolg; der pnputil-Text wird nicht ausgewertet, weil er übersetzt ist.
+6. Geister-Geräte (nicht angeschlossene USB-, HID-, Monitor-, Audio-Endpunkt-Einträge u. Ä.) werden nur nach Rückfrage oder mit `-GeisterEntfernen` entfernt. Windows-eigene Einträge (WAN-Miniport, MIDI, Volume-Snapshots, RRAS), Drucker und die Ausnahmeliste bleiben. Die Liste wird vorher als CSV gesichert.
+7. Treiber-Datumsangaben erscheinen als JJJJ-MM-TT und dienen nur zur Info. Nach Alter wird nichts gelöscht.
+8. Trockenlauf: `-NurAnzeigen` oder `-WhatIf`. Das Protokoll zeigt die Paketzahl vorher und nachher.
+
+Ausnahmeliste ([E] > 6): Anbieter (Teil des Namens), Original-INF-Namen (`*` erlaubt) und Geräte-IDs (Teil, z. B. `VID_04E8`). Passende Pakete werden nie gelöscht.
+
+Rückgängig: Sicherungs-ZIP entpacken, dann `pnputil /add-driver "<Ordner>\*.inf" /subdirs /install`. Taucht ein entferntes Problemgerät (z. B. eine Audio-Effekt-Komponente) nach dem Neustart wieder auf, hat meist eine Hersteller-App es neu installiert; diese App unter Einstellungen > Apps > Installierte Apps deinstallieren.
 
 Das Modul **Treiber-Updates** zeigt zu jedem Update von Windows Update die installierte und die neue Version nebeneinander.
 
@@ -446,6 +472,14 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Version 2026-12-17.4: Treiber-Bereinigung überarbeitet)**
+- Windows, Treiber aufräumen: Inventur aller Geräte inkl. nicht angeschlossener; Stufen „wird entfernt“ (Paket ohne Gerät), „nur nach Rückfrage“ (nur nicht angeschlossene Geräte) und „nie“ (in Benutzung, Extension, Microsoft, Drucker, Ausnahmeliste, neueste Version). Familien jetzt nach Anbieter + Klasse + Namensmuster (erkennt AMD-Builds). Exit-Code 3010 zählt als Erfolg, Paketzahl vorher/nachher im Protokoll.
+- Windows: Sicherungsziel und Ausnahmeliste (Anbieter, INF-Namen, Geräte-IDs) unter [E] > 6. Ohne gültige Sicherung wird nichts gelöscht.
+- Windows: Geister-Geräte zusätzlich Audio-Endpunkte, Windows-eigene Einträge ausgenommen, CSV-Sicherung vorher, Rückfrage im Menü.
+- Windows, neue Module: Treiber-Inventur (Bericht in 5 Abschnitten, TXT + CSV) und Problemgeräte (Gerät samt Paket entfernen, nur im Menü). Hinweis, wenn ein entferntes Gerät zurückkommt.
+- Windows: `-WhatIf` wirkt wie `-NurAnzeigen`. Treiber-Datum wird einheitlich gelesen (US-Format aus DISM/INF) und als JJJJ-MM-TT angezeigt.
+- Linux: Reste entfernter Kernel unter `/usr/lib/modules` werden erkannt und nach Sicherung (tar.gz) entfernt, nur wenn das Paketsystem bestätigt, dass sie zu keinem Paket gehören; DKMS-Einträge für entfernte Kernel werden gemeldet. Neues Modul Treiber-Inventur.
 
 **2026-12-17 (Version 2026-12-17.3: SteamOS auf eigenem PC, Dual-Boot)**
 - Neu in beiden Versionen: Neustart-Optionen können einmalig in ein anderes installiertes System starten (Windows: `bcdedit /set {fwbootmgr} bootsequence`, Linux: `efibootmgr --bootnext`), z. B. SteamOS auf einer zweiten SSD.
