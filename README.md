@@ -5,7 +5,7 @@
 Modular PC maintenance with a menu, in English or German, for **Windows 10/11** and **Linux**.
 
 - **Windows** (`Wartung.ps1`, PowerShell): restore point, driver cleanup and backup, Windows and driver updates, programs via winget, Office update, Defender, cleanup, drive and system checks, reports, hardware inventory, Win11Debloat and restart options (safe mode, UEFI/BIOS).
-- **Linux** (`linux/`, Python 3): the same ideas for practically every distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon; NixOS and Gentoo in display mode. See [Linux version](#linux-version).
+- **Linux** (`linux/`, Python 3): the same ideas for practically every distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck); NixOS and Gentoo in display mode. See [Linux version](#linux-version).
 
 ## Files
 
@@ -49,11 +49,17 @@ Start-Wartung.bat -NurAnzeigen
 Start-Wartung.bat -Unbeaufsichtigt
 Start-Wartung.bat -AufgabeEinrichten -MitZeitplan
 Start-Wartung.bat -Startmodus Firmware
+Start-Wartung.bat -SelbstUpdate
+Start-Wartung.bat -ComputerName PC1,PC2
 ```
 
-Parameter names are German: `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = unattended, `-Module` = modules, `-AufgabeEinrichten` = set up scheduled task, `-MitZeitplan` = every 4 weeks, `-Startmodus` = restart mode, `-Sprache` = language. All are described in the header of `Wartung.ps1` (or `Get-Help .\Wartung.ps1 -Full`).
+Parameter names are German: `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = unattended, `-Module` = modules, `-AufgabeEinrichten` = set up scheduled task, `-MitZeitplan` = every 4 weeks, `-Startmodus` = restart mode, `-Sprache` = language, `-SelbstUpdate` = self-update, `-ComputerName` = read-only status of other Windows PCs (needs PowerShell remoting there: `Enable-PSRemoting`). All are described in the header of `Wartung.ps1` (or `Get-Help .\Wartung.ps1 -Full`).
 
 Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Documents\Wartung-Backups`.
+
+### Self-update
+
+`U` in the menu (or `-SelbstUpdate`) looks on GitHub for a newer version of `Wartung.ps1` and `Start-Wartung.bat` and installs it after asking. Before the old file is replaced, the new one is checked (complete download, version number, PowerShell syntax, checksum of the embedded Win11Debloat package); if a check fails, nothing is changed. The old file stays as `Wartung.ps1.bak`. Once a day the menu checks quietly and shows a line when a new version is there (switch off under `E`, item 5). In a Git clone it only points to `git pull`. Versions from before 2026-12-17.2 have no self-update yet: download them once more by hand.
 
 ## Modules
 
@@ -125,6 +131,7 @@ The **Driver updates** module shows the installed and the new version side by si
 | transactional-update | openSUSE MicroOS, Aeon, Kalpa | prepares a new snapshot, active after restart |
 | nix | NixOS | shows the command (the system is changed through its configuration) |
 | portage | Gentoo | shows the command (updates are compiled and need decisions) |
+| steamos-update | SteamOS 3 (Steam Deck) | installs after asking, like Settings > System in Steam; active after restart |
 
 It also works without systemd (Alpine, Void, Devuan, Artix, Gentoo with OpenRC): kernel messages from `dmesg` instead of the journal, services from OpenRC or runit, the monthly run via cron. Administrator rights come from `sudo` or `doas`.
 
@@ -167,11 +174,22 @@ It asks for administrator rights itself (sudo or doas). Always start it with `sh
 
 Optional tools are used when installed and otherwise named with the package to install: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
+- Self-update: `U` in the menu or `--self-update` (with `--dry-run` only check). The new file is checked first (complete download, version number, Python syntax); the old one stays as `pc_maintenance.py.bak`. Once a day the menu checks quietly (switch off under `E`). In a Git clone it only points to `git pull`.
+- Other Linux PCs over SSH, read only: `sh linux/start-pc-maintenance.sh --remote user@pc2 pc3`. Shows free space, disks, warnings and saves an HTML/JSON report per PC. The target only needs a running SSH server and `python3`; nothing is copied there or changed (the program is sent through the SSH connection and only held in memory). Login with an SSH key or password as usual.
 - Monthly unattended run: `sh linux/start-pc-maintenance.sh --install-timer` (systemd timer, or cron in `/etc/cron.monthly` or `/etc/periodic/monthly` without systemd; remove with `--remove-timer`).
 - Entry in the application menu: `sh linux/start-pc-maintenance.sh --install-shortcut`.
 - Data, settings, logs and history: `~/.local/share/pc-maintenance`. Reports: `~/Documents/PC-Maintenance-Reports` (next to the script when it runs from a USB stick).
 - `--dry-run` still reloads the package lists (e.g. `apt-get update`) so that it can show available updates. It installs and deletes nothing.
 - If Python 3 is missing, the starter shows the install command for the common distributions.
+
+### Steam Deck (SteamOS)
+
+1. Switch to Desktop mode (Steam button > Power > Switch to Desktop).
+2. Set a password for the user `deck` once, if you have not done so: open Konsole and type `passwd`. Without it `sudo` does not work.
+3. Download the ZIP from GitHub, unpack it, then in Konsole: `sh ~/Downloads/PC-Wartung-main/linux/start-pc-maintenance.sh`
+4. Optional: `--install-shortcut` puts "PC Maintenance" into the application menu.
+
+SteamOS is a read-only system image that Valve replaces as a whole. The program therefore does not touch pacman there: system updates go through `steamos-update` (the same as in Steam), apps through Flatpak. It also shows whether the write protection (`steamos-readonly`) is on.
 
 ## Changing or adding texts
 
@@ -203,7 +221,7 @@ The change log is in the German section below.
 Modulare PC-Wartung mit Menü, auf Deutsch oder Englisch, für **Windows 10/11** und **Linux**.
 
 - **Windows** (`Wartung.ps1`, PowerShell): Wiederherstellungspunkt, Treiber aufräumen und sichern, Windows- und Treiber-Updates, Programme per winget, Office-Update, Defender, Aufräumen, Laufwerks- und Systemprüfung, Berichte, Hardware-Inventar, Win11Debloat und Neustart-Optionen (abgesicherter Modus, UEFI/BIOS).
-- **Linux** (`linux/`, Python 3): dieselben Ideen für praktisch jede Distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon; NixOS und Gentoo im Anzeige-Modus. Siehe [Linux-Version](#linux-version-1).
+- **Linux** (`linux/`, Python 3): dieselben Ideen für praktisch jede Distribution: Debian, Ubuntu, Mint, Fedora, RHEL/Alma/Rocky, openSUSE, Arch, Manjaro, EndeavourOS, Alpine, Void, Solus, Fedora Silverblue/Kinoite/Bazzite, openSUSE MicroOS/Aeon, SteamOS (Steam Deck); NixOS und Gentoo im Anzeige-Modus. Siehe [Linux-Version](#linux-version-1).
 
 ## Dateien
 
@@ -240,11 +258,17 @@ Start-Wartung.bat -NurAnzeigen
 Start-Wartung.bat -Unbeaufsichtigt
 Start-Wartung.bat -AufgabeEinrichten -MitZeitplan
 Start-Wartung.bat -Startmodus Firmware
+Start-Wartung.bat -SelbstUpdate
+Start-Wartung.bat -ComputerName PC1,PC2
 ```
 
-Alle Parameter mit Beschreibung stehen im Kopfkommentar von `Wartung.ps1` (oder `Get-Help .\Wartung.ps1 -Full`).
+`-ComputerName` fragt den Status anderer Windows-PCs nur lesend ab (dort muss PowerShell-Remoting an sein: `Enable-PSRemoting`). Alle Parameter mit Beschreibung stehen im Kopfkommentar von `Wartung.ps1` (oder `Get-Help .\Wartung.ps1 -Full`).
 
 Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sicherungen unter `Dokumente\Wartung-Backups`.
+
+### Selbst-Update
+
+`U` im Menü (oder `-SelbstUpdate`) sucht auf GitHub nach einer neueren Version von `Wartung.ps1` und `Start-Wartung.bat` und installiert sie nach Rückfrage. Bevor die alte Datei ersetzt wird, wird die neue geprüft (vollständiger Download, Versionsnummer, PowerShell-Syntax, Prüfsumme des eingebetteten Win11Debloat-Pakets); schlägt eine Prüfung fehl, bleibt alles, wie es war. Die alte Datei bleibt als `Wartung.ps1.bak` erhalten. Einmal am Tag schaut das Menü still nach und zeigt eine Zeile, wenn es etwas Neues gibt (abschaltbar unter `E`, Punkt 5). In einem Git-Klon verweist es nur auf `git pull`. Versionen vor 2026-12-17.2 haben noch kein Selbst-Update: einmal von Hand neu herunterladen.
 
 ## Module
 
@@ -306,6 +330,7 @@ Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.j
 | transactional-update | openSUSE MicroOS, Aeon, Kalpa | bereitet einen neuen Snapshot vor, aktiv nach Neustart |
 | nix | NixOS | zeigt den Befehl (das System wird über seine Konfiguration geändert) |
 | portage | Gentoo | zeigt den Befehl (Updates werden kompiliert und brauchen Entscheidungen) |
+| steamos-update | SteamOS 3 (Steam Deck) | installiert nach Rückfrage, wie Einstellungen > System in Steam; aktiv nach Neustart |
 
 Es läuft auch ohne systemd (Alpine, Void, Devuan, Artix, Gentoo mit OpenRC): Kernel-Meldungen aus `dmesg` statt Journal, Dienste aus OpenRC oder runit, monatlicher Lauf über cron. Administratorrechte kommen über `sudo` oder `doas`.
 
@@ -348,11 +373,22 @@ Administratorrechte fordert es selbst an (sudo oder doas). Immer mit `sh ...` st
 
 Zusätzliche Werkzeuge werden benutzt, wenn sie installiert sind; sonst nennt das Programm das Paket zum Nachinstallieren: `smartmontools`, `fwupd`, `timeshift`, `dmidecode`, `pciutils`, `memtester`, `clamav`.
 
+- Selbst-Update: `U` im Menü oder `--self-update` (mit `--dry-run` nur prüfen). Die neue Datei wird vorher geprüft (vollständiger Download, Versionsnummer, Python-Syntax); die alte bleibt als `pc_maintenance.py.bak`. Einmal am Tag schaut das Menü still nach (abschaltbar unter `E`). In einem Git-Klon verweist es nur auf `git pull`.
+- Andere Linux-PCs per SSH, nur lesend: `sh linux/start-pc-maintenance.sh --remote benutzer@pc2 pc3`. Zeigt freien Platz, Datenträger und Warnungen und speichert je PC einen HTML/JSON-Bericht. Auf dem Ziel-PC braucht es nur einen laufenden SSH-Server und `python3`; dort wird nichts abgelegt oder geändert (das Programm läuft über die SSH-Verbindung nur im Arbeitsspeicher). Anmeldung wie gewohnt per SSH-Schlüssel oder Passwort.
 - Monatlicher Lauf ohne Rückfragen: `sh linux/start-pc-maintenance.sh --install-timer` (systemd-Timer, ohne systemd cron in `/etc/cron.monthly` bzw. `/etc/periodic/monthly`; entfernen mit `--remove-timer`).
 - Eintrag im Anwendungsmenü: `sh linux/start-pc-maintenance.sh --install-shortcut`.
 - Daten, Einstellungen, Logs und Verlauf: `~/.local/share/pc-maintenance`. Berichte: `~/Dokumente/PC-Maintenance-Reports` (neben dem Skript, wenn es vom USB-Stick läuft).
 - `--dry-run` lädt trotzdem die Paketlisten neu (z. B. `apt-get update`), damit verfügbare Updates angezeigt werden können. Installiert oder gelöscht wird nichts.
 - Fehlt Python 3, zeigt der Starter den Installationsbefehl für die gängigen Distributionen.
+
+### Steam Deck (SteamOS)
+
+1. In den Desktop-Modus wechseln (Steam-Taste > Ein/Aus > Zum Desktop wechseln).
+2. Einmalig ein Passwort für den Benutzer `deck` setzen, falls noch nicht geschehen: Konsole öffnen und `passwd` eingeben. Ohne Passwort funktioniert `sudo` nicht.
+3. ZIP von GitHub herunterladen, entpacken, dann in der Konsole: `sh ~/Downloads/PC-Wartung-main/linux/start-pc-maintenance.sh`
+4. Optional: `--install-shortcut` legt „PC Maintenance“ ins Anwendungsmenü.
+
+SteamOS ist ein schreibgeschütztes Systemabbild, das Valve als Ganzes austauscht. Das Programm fasst dort deshalb kein pacman an: Systemupdates laufen über `steamos-update` (dasselbe wie in Steam), Apps über Flatpak. Es zeigt außerdem an, ob der Schreibschutz (`steamos-readonly`) an ist.
 
 ## Texte ändern oder ergänzen
 
@@ -386,6 +422,11 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Version 2026-12-17.2: Selbst-Update, Fernabfrage, SteamOS)**
+- Neu in beiden Versionen: Selbst-Update über `U` im Menü bzw. `-SelbstUpdate` / `--self-update`, mit Prüfung der neuen Datei und Sicherung der alten als `.bak`; tägliche stille Prüfung beim Start (abschaltbar). Versionsnummer steht jetzt in der Kopfzeile.
+- Linux: Fernabfrage anderer Linux-PCs per SSH (`--remote`), nur lesend, mit HTML/JSON-Bericht je PC – das Gegenstück zu `-ComputerName` unter Windows.
+- Linux: SteamOS 3 (Steam Deck) wird erkannt: Systemupdate über `steamos-update`, kein pacman, Anzeige des Schreibschutzes, Hinweis auf das `deck`-Passwort.
 
 **2026-12-17 (Linux universell)**
 - Linux-Version für alle gängigen Distributionen: zusätzlich apk (Alpine), xbps (Void), eopkg (Solus), rpm-ostree (Silverblue, Kinoite, Bazzite), transactional-update (MicroOS, Aeon); NixOS und Gentoo mit Befehlsanzeige.

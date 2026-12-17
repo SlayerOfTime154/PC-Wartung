@@ -7,7 +7,8 @@ PC Maintenance für Linux: modulare Wartung mit Menü, auf Englisch oder Deutsch
 Companion to the Windows version (Wartung.ps1) in the same repository. Same ideas, Linux tools.
 Needs only Python 3.6+ (standard library). Package systems: apt (Debian, Ubuntu, Mint, Pop!_OS), dnf (Fedora,
 RHEL, Alma, Rocky), zypper (openSUSE, SLES), pacman (Arch, Manjaro, EndeavourOS), apk (Alpine), xbps (Void),
-eopkg (Solus), rpm-ostree (Fedora Silverblue/Kinoite/Bazzite), transactional-update (openSUSE MicroOS/Aeon).
+eopkg (Solus), rpm-ostree (Fedora Silverblue/Kinoite/Bazzite), transactional-update (openSUSE MicroOS/Aeon),
+SteamOS 3 (Steam Deck; system updates through steamos-update).
 NixOS and Gentoo are detected; there the program shows the update commands instead of running them.
 Works with and without systemd (cron instead of a timer, dmesg instead of the journal) and with sudo or doas.
 Optional tools are used when installed: flatpak, snap, fwupdmgr, smartctl, timeshift, snapper,
@@ -40,9 +41,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 import zipfile
 
-VERSION = '2026-12-17'
+VERSION = '2026-12-17.2'   # date.number; the self-update compares it with the version on GitHub
+REPO_RAW = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 LANG = 'en'
 
 
@@ -462,7 +465,14 @@ def root_readonly():
     return False
 
 
+def is_steamos():
+    r = os_release()
+    return r.get('ID') == 'steamos' or (bool(which('steamos-update')) and 'arch' in r.get('ID_LIKE', ''))
+
+
 def pkg_manager():
+    if is_steamos():
+        return 'steamos'         # read-only system image (A/B), updated as a whole by steamos-update
     if os.path.exists('/run/ostree-booted') and which('rpm-ostree'):
         return 'ostree'          # Fedora Silverblue/Kinoite/Bazzite: system image, changes after restart
     if which('transactional-update') and root_readonly():
@@ -488,8 +498,13 @@ def pkg_manager():
     return None
 
 
-NO_PM = ('Kein unterstütztes Paketsystem gefunden (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree).',
-         'No supported package system found (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree).')
+NO_PM = ('Kein unterstütztes Paketsystem gefunden (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree, SteamOS).',
+         'No supported package system found (apt, dnf, zypper, pacman, apk, xbps, eopkg, rpm-ostree, SteamOS).')
+
+STEAMOS_RO = ('SteamOS: Das System ist ein schreibgeschütztes Abbild und wird nur als Ganzes von Valve aktualisiert. '
+              'Programme am besten als Flatpak installieren (Discover), nicht mit pacman, sonst sind sie nach dem nächsten Update weg.',
+              'SteamOS: the system is a read-only image that Valve updates as a whole. '
+              'Install programs as Flatpak (Discover), not with pacman, otherwise they are gone after the next update.')
 
 
 def show_list(names, limit=60):
@@ -842,6 +857,12 @@ def security_rows():
     elif pm == 'dnf':
         on = any(run(['systemctl', 'is-enabled', u])[1].strip() == 'enabled' for u in ('dnf-automatic.timer', 'dnf5-automatic.timer', 'dnf-automatic-install.timer'))
         add(au, 'Gruen' if on else 'Gelb', t('dnf-automatic an', 'dnf-automatic on') if on else t('aus (Paket dnf-automatic)', 'off (package dnf-automatic)'))
+    elif pm == 'steamos':
+        add(au, 'Gruen', t('über Steam (Einstellungen > System)', 'through Steam (Settings > System)'))
+        if which('steamos-readonly'):
+            ro = run(['steamos-readonly', 'status'])[1]
+            add(t('Schreibschutz (SteamOS)', 'Write protection (SteamOS)'), 'Gelb' if 'disabled' in ro else 'Gruen',
+                t('aus (sudo steamos-readonly enable)', 'off (sudo steamos-readonly enable)') if 'disabled' in ro else t('an', 'on'))
     elif pm in ('ostree', 'transactional'):
         unit = 'rpm-ostreed-automatic.timer' if pm == 'ostree' else 'transactional-update.timer'
         on = run(['systemctl', 'is-enabled', unit])[1].strip() == 'enabled'
@@ -912,6 +933,22 @@ def mod_updates():
         note(t(*NO_PM))
         return
     info(t('Paketmanager: {0}', 'Package manager: {0}').format(pm))
+    if pm == 'steamos':
+        info(t('SteamOS-Systemupdate (wie unter Einstellungen > System in Steam). Es wird ins zweite Systemabbild geschrieben und gilt nach dem Neustart.',
+               'SteamOS system update (like Settings > System in Steam). It is written to the second system image and applies after a restart.'))
+        rc, o = run(['steamos-update', 'check'], timeout=300, show=True)
+        if S.args.dry:
+            return
+        if not ask(t('SteamOS-Update jetzt suchen und installieren?', 'Look for a SteamOS update and install it now?')):
+            info(t('Nicht aktualisiert. Alternativ in Steam: Einstellungen > System > Nach Updates suchen.',
+                   'Not updated. Alternatively in Steam: Settings > System > Check for updates.'))
+            return
+        rc = stream(['steamos-update'])
+        text = ''.join(S.last_out)
+        if rc == 0 and re.search(r'reboot|restart|Neustart', text, re.I):
+            S.reboot = True
+        info(t('Wurde ein Update installiert, wird es mit dem nächsten Neustart aktiv.', 'If an update was installed, it becomes active with the next restart.'))
+        return
     if pm == 'apt':
         refresh(['apt-get', 'update'], env=apt_env())
         rc, o = run(['apt', 'list', '--upgradable'], env=apt_env())
@@ -1079,6 +1116,9 @@ def mod_packages():
         note(t(*NO_PM))
         return
     info(t('Laufender Kernel: {0}', 'Running kernel: {0}').format(platform.release()))
+    if pm == 'steamos':
+        info(t(*STEAMOS_RO))
+        return
     k = installed_kernels(pm)
     if k:
         info(t('Installierte Kernel ({0}): {1}', 'Installed kernels ({0}): {1}').format(len(k), ', '.join(k)))
@@ -1161,6 +1201,12 @@ def mod_repair():
         return
     info(t('Hilft, wenn Updates hängen oder mit Fehlern abbrechen. Installierte Programme bleiben erhalten.',
            'Helps when updates hang or stop with errors. Installed programs stay.'))
+    if pm == 'steamos':
+        info(t('SteamOS hat keine Paketverwaltung zum Reparieren. Hängt ein Update: Neustart, dann in Steam erneut nach Updates suchen. '
+               'Im Notfall: Wiederherstellungsabbild von Valve (help.steampowered.com, "Steam Deck Recovery").',
+               'SteamOS has no package management to repair. If an update hangs: restart, then check for updates again in Steam. '
+               'In an emergency: Valve\'s recovery image (help.steampowered.com, "Steam Deck Recovery").'))
+        return
     if pm == 'apt':
         rc, o = run(['dpkg', '--audit'], show=True)
         if not o.strip():
@@ -1233,6 +1279,204 @@ def mod_repair():
         ok(t('Paketverwaltung repariert. Danach Modul "Systemupdates" erneut starten.', 'Package management repaired. Then run the module "System updates" again.'))
     else:
         note(t('Mindestens ein Schritt meldet einen Fehler, Details im Protokoll.', 'At least one step reports an error, details in the log.'))
+
+
+# ---------------------------------------------------------------
+# Self-update: new version from GitHub, checked before it replaces this file
+# ---------------------------------------------------------------
+def version_parts(v):
+    return [int(x) for x in re.findall(r'\d+', v or '')]
+
+
+def is_newer(new, old):
+    a, b = version_parts(new), version_parts(old)
+    n = max(len(a), len(b))
+    return (a + [0] * (n - len(a))) > (b + [0] * (n - len(b)))
+
+
+def download(url, first=0, timeout=20):
+    """Bytes of a URL; first > 0 only fetches the start of the file (enough for the version)."""
+    req = urllib.request.Request(url, headers={'User-Agent': 'PC-Maintenance-Updater'})
+    if first:
+        req.add_header('Range', 'bytes=0-{0}'.format(first - 1))
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def version_in(text):
+    m = re.search(r"^VERSION = '([^']+)'", text, re.M)
+    return m.group(1) if m else None
+
+
+def online_version(timeout=20):
+    return version_in(download(REPO_RAW + 'linux/pc_maintenance.py', 16384, timeout).decode('utf-8', 'replace'))
+
+
+def check_update_quietly():
+    """Once a day when the menu starts; a few seconds at most; no internet = no message."""
+    if not S.cfg.get('update_check', True):
+        return
+    today = dt.date.today().isoformat()
+    if S.cfg.get('update_checked') == today:
+        return
+    try:
+        v = online_version(4)
+    except Exception:
+        return
+    S.cfg['update_available'] = v if v and is_newer(v, VERSION) else None
+    S.cfg['update_checked'] = today
+    save_cfg()
+
+
+def check_new_file(data, version):
+    """None if the downloaded program is fine, otherwise the reason."""
+    if len(data) < 50000:
+        return t('Datei zu klein (Download unvollständig?).', 'File too small (download incomplete?).')
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        return t('Datei ist kein UTF-8-Text.', 'File is not UTF-8 text.')
+    if version_in(text) != version:
+        return t('Versionsnummer in der Datei passt nicht.', 'Version number in the file does not match.')
+    if 'def main(' not in text or 'PC Maintenance (Linux)' not in text:
+        return t('Datei sieht nicht wie PC Maintenance aus.', 'File does not look like PC Maintenance.')
+    try:
+        compile(text, 'pc_maintenance.py', 'exec')
+    except SyntaxError as ex:
+        return t('Syntaxfehler in der neuen Datei: {0}', 'Syntax error in the new file: {0}').format(ex)
+    return None
+
+
+def replace_file(path, data, keep_backup):
+    st = os.stat(path) if os.path.exists(path) else None
+    if keep_backup and st:
+        shutil.copy2(path, path + '.bak')
+    tmp = path + '.new'
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    if st:
+        os.chmod(tmp, st.st_mode & 0o7777)
+        if os.geteuid() == 0:
+            try:
+                os.chown(tmp, st.st_uid, st.st_gid)
+                if keep_backup:
+                    os.chown(path + '.bak', st.st_uid, st.st_gid)
+            except OSError:
+                pass
+    os.replace(tmp, path)
+
+
+def self_update(restart=False):
+    step(t('Selbst-Update', 'Self-update'))
+    script = os.path.abspath(__file__)
+    folder = os.path.dirname(script)
+    try:
+        v = online_version()
+    except Exception as ex:
+        note(t('Online-Version nicht abrufbar (Internet?): {0}', 'Online version not available (internet?): {0}').format(ex))
+        return 1
+    if not v:
+        note(t('Online-Version nicht erkennbar, nichts geändert.', 'Online version not recognizable, nothing changed.'))
+        return 1
+    info(t('Installiert: {0}   Auf GitHub: {1}', 'Installed: {0}   On GitHub: {1}').format(VERSION, v))
+    S.cfg['update_checked'] = dt.date.today().isoformat()
+    if not is_newer(v, VERSION):
+        S.cfg['update_available'] = None
+        save_cfg()
+        ok(t('PC Maintenance ist aktuell.', 'PC Maintenance is up to date.'))
+        return 0
+    S.cfg['update_available'] = v
+    save_cfg()
+    if S.args.dry:
+        info(t('Nur anzeigen: nichts installiert.', 'Display only: nothing installed.'))
+        return 0
+    if os.path.isdir(os.path.join(folder, '..', '.git')) or os.path.isdir(os.path.join(folder, '.git')):
+        info(t('Dieser Ordner ist ein Git-Klon. Bitte dort mit "git pull" aktualisieren, damit Git nicht durcheinanderkommt.',
+               'This folder is a Git clone. Please update it there with "git pull" so Git does not get confused.'))
+        return 0
+    if not os.access(folder, os.W_OK):
+        note(t('Keine Schreibrechte im Programmordner {0}.', 'No write access to the program folder {0}.').format(folder))
+        return 1
+    if not ((S.args.self_update and S.args.unattended) or ask(t('Version {0} jetzt herunterladen und installieren?', 'Download and install version {0} now?').format(v))):
+        info(t('Nicht aktualisiert.', 'Not updated.'))
+        return 0
+    try:
+        info(t('Lade herunter ...', 'Downloading ...'))
+        data = download(REPO_RAW + 'linux/pc_maintenance.py', timeout=120)
+        starter = download(REPO_RAW + 'linux/start-pc-maintenance.sh', timeout=60)
+    except Exception as ex:
+        note(t('Download fehlgeschlagen: {0}', 'Download failed: {0}').format(ex))
+        return 1
+    reason = check_new_file(data, v)
+    if reason:
+        note(t('Neue Datei abgelehnt, nichts geändert: {0}', 'New file rejected, nothing changed: {0}').format(reason))
+        return 1
+    try:
+        replace_file(script, data, True)
+        if starter.startswith(b'#!/bin/sh') and b'pc_maintenance.py' in starter:
+            replace_file(os.path.join(folder, 'start-pc-maintenance.sh'), starter, False)
+    except OSError as ex:
+        note(t('Installation fehlgeschlagen: {0}', 'Installation failed: {0}').format(ex))
+        return 1
+    S.cfg['update_available'] = None
+    save_cfg()
+    ok(t('Version {0} installiert. Die alte Fassung liegt als {1}.', 'Version {0} installed. The old version is kept as {1}.').format(v, script + '.bak'))
+    if restart:
+        info(t('PC Maintenance startet neu ...', 'PC Maintenance is restarting ...'))
+        close_log()
+        time.sleep(1)
+        os.execv(sys.executable, [sys.executable, script] + [a for a in sys.argv[1:] if a not in ('--self-update', '--selbst-update')])
+    return 0
+
+
+# ---------------------------------------------------------------
+# Remote query over SSH (read only): the status of other Linux PCs as a report
+# ---------------------------------------------------------------
+MARK = '@@PCM-STATUS@@'
+
+
+def status_json():
+    """Runs on the remote PC (started via ssh with --status-json): print the status as JSON, nothing else."""
+    print(MARK + json.dumps(get_status(), ensure_ascii=False) + MARK)
+    return 0
+
+
+def remote_query(hosts):
+    if not which('ssh'):
+        note(t('ssh fehlt (Paket "openssh" bzw. "openssh-client").', 'ssh is missing (package "openssh" or "openssh-client").'))
+        return 1
+    with open(os.path.abspath(__file__), 'rb') as f:
+        src = f.read()
+    step(t('Fernabfrage über SSH (nur lesend)', 'Remote query over SSH (read only)'))
+    info(t('Auf dem Ziel-PC muss ein SSH-Server laufen und python3 installiert sein. Dort wird nichts installiert oder geändert.',
+           'The target PC needs a running SSH server and python3. Nothing is installed or changed there.'))
+    fails = 0
+    for h in [x for x in re.split(r'[,;\s]+', ' '.join(hosts)) if x]:
+        sub(h)
+        cmd = ['ssh', '-o', 'ConnectTimeout=10', h, 'python3 - --status-json --lang ' + LANG]
+        try:
+            p = subprocess.run(cmd, input=src, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+        except subprocess.TimeoutExpired:
+            note(t('{0}: keine Antwort (Zeitlimit).', '{0}: no answer (time limit).').format(h))
+            fails += 1
+            continue
+        out = p.stdout.decode('utf-8', 'replace')
+        m = re.search(re.escape(MARK) + '(.*)' + re.escape(MARK), out, re.S)
+        if not m:
+            err = p.stderr.decode('utf-8', 'replace').strip().splitlines()
+            note(t('{0} nicht erreichbar oder python3 fehlt dort: {1}', '{0} not reachable or python3 missing there: {1}').format(
+                h, err[-1] if err else 'ssh exit {0}'.format(p.returncode)))
+            fails += 1
+            continue
+        try:
+            s = json.loads(m.group(1))
+        except ValueError:
+            note(t('{0}: Antwort nicht lesbar.', '{0}: answer not readable.').format(h))
+            fails += 1
+            continue
+        show_status(s)
+        ok(t('Bericht: {0}.html', 'Report: {0}.html').format(write_report(s)))
+    return 1 if fails else 0
 
 
 def mod_drivers():
@@ -1323,6 +1567,15 @@ def mod_integrity():
                     bad.append(m.group(3))
     elif pm == 'ostree':
         info(t('Das Systemabbild ist schreibgeschützt. Gründliche Prüfung des Abbilds: sudo ostree fsck', 'The system image is read-only. Thorough check of the image: sudo ostree fsck'))
+        return
+    elif pm == 'steamos':
+        rc, o = run(['steamos-readonly', 'status']) if which('steamos-readonly') else (127, '')
+        if 'disabled' in o:
+            note(t('Der Schreibschutz von SteamOS ist ausgeschaltet. Wieder einschalten: sudo steamos-readonly enable',
+                   'The SteamOS write protection is off. Turn it back on: sudo steamos-readonly enable'))
+        else:
+            ok(t('Das SteamOS-Systemabbild ist schreibgeschützt. Änderungen daran ersetzt das nächste Update.',
+                 'The SteamOS system image is write-protected. The next update replaces any changes to it.'))
         return
     elif pm in ('dnf', 'zypper', 'transactional'):
         rc, o = run(['rpm', '-Va', '--nomtime'], timeout=3600)
@@ -1611,7 +1864,8 @@ def mod_support():
             'kernel-meldungen.txt': [['journalctl', '-k', '-b', '--no-pager', '-q', '-n', '2000']] if which('journalctl') and systemd_running() else [['dmesg']],
             'pakete.txt': [{'apt': ['dpkg', '-l'], 'dnf': ['rpm', '-qa'], 'zypper': ['rpm', '-qa'], 'pacman': ['pacman', '-Q'], 'apk': ['apk', 'info', '-v'],
                             'xbps': ['xbps-query', '-l'], 'eopkg': ['eopkg', 'li'], 'ostree': ['rpm-ostree', 'status'], 'transactional': ['rpm', '-qa'],
-                            'nix': ['nixos-version'], 'portage': ['ls', '/var/db/pkg']}.get(pm, ['true'])],
+                            'nix': ['nixos-version'], 'portage': ['ls', '/var/db/pkg'],
+                            'steamos': ['cat', '/etc/os-release']}.get(pm, ['true'])],
             'hardware.txt': [['lspci'], ['lsusb']],
         }
         for fname, lst in cmds.items():
@@ -2106,12 +2360,14 @@ def resolve(tokens):
 
 
 def header():
-    _w('PC Maintenance (Linux)', '1')
+    _w('PC Maintenance (Linux) ' + VERSION, '1')
     free = free_bytes('/') / 2**30
     _w(t('  {0}  |  {1}  |  Kernel {2}  |  Laufzeit {3} Tage  |  /: {4} GB frei', '  {0}  |  {1}  |  kernel {2}  |  uptime {3} days  |  /: {4} GB free').format(
         socket.gethostname(), os_name(), platform.release(), num(uptime_days()), num(free, 0)), '90')
     _w(t('  Letzter Lauf: {0}', '  Last run: {0}').format(last_run_text()), '90')
     _w(t('  Sprache: Deutsch (ändern unter [E])', '  Language: English (change under [E])'), '90')
+    if S.cfg.get('update_available') and is_newer(S.cfg['update_available'], VERSION):
+        _w(t('  Neue Version {0} verfügbar: [U] Update', '  New version {0} available: [U] update').format(S.cfg['update_available']), '33')
 
 
 def show_info():
@@ -2119,7 +2375,7 @@ def show_info():
         lines = ['PC Maintenance (Linux) - how it works', '',
                  '  What it does',
                  '    Checks and maintains Linux in separate modules: snapshot, system updates (apt, dnf, zypper, pacman, apk,',
-                 '    xbps, eopkg, rpm-ostree, transactional-update), Flatpak/Snap, firmware, old kernels, drivers, virus scan,',
+                 '    xbps, eopkg, rpm-ostree, transactional-update, SteamOS), Flatpak/Snap, firmware, old kernels, drivers, virus scan,',
                  '    security check, cleanup, browser cache, system files, drives, largest folders, network, reports,',
                  '    startup check, hardware inventory, battery, memory test and restart options.',
                  '    Each run is saved in a history; the summary compares it with the previous run.', '',
@@ -2130,12 +2386,14 @@ def show_info():
                  '  Good to know',
                  '    - Just looking: start with  sh start-pc-maintenance.sh --dry-run  (checks only, changes nothing).',
                  '    - Data and logs: ~/.local/share/pc-maintenance   Reports: Documents/PC-Maintenance-Reports',
-                 '    - [E] Settings: language, log retention, report folder.   [H] shows this page again.']
+                 '    - Other Linux PCs over SSH (read only):  sh start-pc-maintenance.sh --remote user@pc2',
+                 '    - [U] looks for a new version on GitHub and installs it (the old file stays as pc_maintenance.py.bak).',
+                 '    - [E] Settings: language, log retention, report folder, update check.   [H] shows this page again.']
     else:
         lines = ['PC Maintenance (Linux) - so funktioniert es', '',
                  '  Was es macht',
                  '    Prüft und pflegt Linux in einzelnen Modulen: Snapshot, Systemupdates (apt, dnf, zypper, pacman, apk,',
-                 '    xbps, eopkg, rpm-ostree, transactional-update), Flatpak/Snap, Firmware, alte Kernel, Treiber, Virenscan,',
+                 '    xbps, eopkg, rpm-ostree, transactional-update, SteamOS), Flatpak/Snap, Firmware, alte Kernel, Treiber, Virenscan,',
                  '    Sicherheits-Check, Aufräumen, Browser-Cache, Systemdateien, Laufwerke, größte Ordner, Netzwerk, Berichte,',
                  '    Autostart-Prüfung, Hardware-Inventar, Akku, Speichertest und Neustart-Optionen.',
                  '    Jeder Lauf wird im Verlauf gespeichert; die Zusammenfassung vergleicht mit dem letzten Lauf.', '',
@@ -2146,7 +2404,9 @@ def show_info():
                  '  Gut zu wissen',
                  '    - Nur schauen: mit  sh start-pc-maintenance.sh --dry-run  starten (prüft nur, ändert nichts).',
                  '    - Daten und Protokolle: ~/.local/share/pc-maintenance   Berichte: Dokumente/PC-Maintenance-Reports',
-                 '    - [E] Einstellungen: Sprache, Aufbewahrung der Logs, Berichtsordner.   [H] zeigt diese Seite wieder an.']
+                 '    - Andere Linux-PCs per SSH abfragen (nur lesen):  sh start-pc-maintenance.sh --remote benutzer@pc2',
+                 '    - [U] sucht auf GitHub nach einer neuen Version und installiert sie (die alte Datei bleibt als pc_maintenance.py.bak).',
+                 '    - [E] Einstellungen: Sprache, Aufbewahrung der Logs, Berichtsordner, Update-Prüfung.   [H] zeigt diese Seite wieder an.']
     print('\033[2J\033[H' if S.color else '', end='')
     _w(lines[0], '1')
     for line in lines[1:]:
@@ -2181,6 +2441,16 @@ def settings():
     if a:
         S.cfg['report_dir'] = None if a == '-' else os.path.expanduser(a.strip('"\''))
         changed = True
+    _w(t('4) Einmal am Tag beim Start nach einer neuen Version schauen', '4) Look for a new version once a day at start'), '1')
+    a = prompt(t('Aktuell: {0}. J = ja, N = nein (Enter = unverändert)', 'Current: {0}. Y = yes, N = no (Enter = unchanged)').format(
+        t('ja', 'yes') if S.cfg.get('update_check', True) else t('nein', 'no'))).strip().lower()
+    if a[:1] in ('j', 'y'):
+        S.cfg['update_check'] = True
+        changed = True
+    elif a[:1] == 'n':
+        S.cfg['update_check'] = False
+        S.cfg['update_available'] = None
+        changed = True
     if changed:
         if save_cfg():
             ok(t('Einstellungen gespeichert.', 'Settings saved.'))
@@ -2201,6 +2471,7 @@ def menu():
         _w('')
         _w(t('[S] Standardlauf (* markiert)   [K] Komplett (alles außer den interaktiven Modulen)   [E] Einstellungen   [H] Hilfe   [0] Beenden',
              '[S] Standard run (* marked)   [K] Complete (all except the interactive modules)   [E] Settings   [H] Help   [0] Exit'))
+        _w(t('[U] Nach neuer Version von PC Maintenance suchen und aktualisieren', '[U] Look for a new version of PC Maintenance and update'))
         a = prompt(t('Auswahl (z. B. 2,9,13 oder S):', 'Choice (e.g. 2,9,13 or S):')).strip()
         if a == '0':
             return []
@@ -2209,6 +2480,10 @@ def menu():
             continue
         if a.lower() in ('h', '?'):
             show_info()
+            continue
+        if a.lower() == 'u':
+            self_update(restart=True)
+            prompt(t('Enter = weiter', 'Enter = continue'))
             continue
         tokens = []
         for x in re.split(r'[,;\s]+', a):
@@ -2393,6 +2668,9 @@ def parse_args(argv):
     p.add_argument('--remove-timer', action='store_true', help='Remove the monthly timer')
     p.add_argument('--install-shortcut', action='store_true', help='Add "PC Maintenance" to the application menu')
     p.add_argument('--list', action='store_true', help='List the modules and exit')
+    p.add_argument('--self-update', '--selbst-update', action='store_true', help='Look for a new version on GitHub and install it (with --dry-run only check)')
+    p.add_argument('--remote', '--fernabfrage', nargs='+', metavar='HOST', help='Read-only status of other Linux PCs over SSH, e.g. --remote user@pc2 pc3')
+    p.add_argument('--status-json', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--no-sudo', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--version', action='version', version='PC Maintenance (Linux) ' + VERSION)
     return p.parse_args(argv)
@@ -2417,6 +2695,10 @@ def main(argv=None):
     if platform.system() != 'Linux':
         print(t('Dieses Programm ist für Linux. Unter Windows Start-Wartung.bat benutzen.', 'This program is for Linux. On Windows use Start-Wartung.bat.'))
         return 2
+    if S.args.status_json:   # remote side of --remote: no rights, no log, only the status
+        return status_json()
+    if S.args.remote:        # runs as the normal user, so that ssh uses the user's keys
+        return remote_query(S.args.remote)
 
     if os.geteuid() != 0 and not S.args.no_sudo:
         tool = which('sudo') or which('doas')
@@ -2426,6 +2708,9 @@ def main(argv=None):
             return 2
         name = os.path.basename(tool)
         print(t('Administratorrechte werden angefordert ({0}) ...', 'Requesting administrator rights ({0}) ...').format(name))
+        if is_steamos():
+            print(t('Steam Deck: sudo braucht ein Passwort für den Benutzer "deck". Noch keins gesetzt? Im Terminal (Konsole) einmal: passwd',
+                    'Steam Deck: sudo needs a password for the user "deck". None set yet? Run once in the terminal (Konsole): passwd'))
         extra = [] if S.args.lang else ['--lang', LANG]
         # doas does not pass on SUDO_USER, so the real user goes along as PCM_USER
         pre = [name, '--'] if name == 'sudo' else [name, 'env', 'PCM_USER=' + S.user.pw_name]
@@ -2440,6 +2725,8 @@ def main(argv=None):
         return remove_timer()
     if S.args.install_shortcut:
         return install_shortcut()
+    if S.args.self_update:
+        return self_update()
 
     open_log()
     if not S.args.dry:
@@ -2458,6 +2745,7 @@ def main(argv=None):
             show_info()
             S.cfg['info_shown'] = True
             save_cfg()
+        check_update_quietly()
         while True:
             ids = menu()
             if not ids:

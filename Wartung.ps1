@@ -59,6 +59,10 @@
     den Standardlauf, oder die mit -Module angegebenen Module. Weitere Parameter (z. B. -Sprache) werden nicht übernommen.
 .PARAMETER MitZeitplan
     Zusammen mit -AufgabeEinrichten: zusätzlich automatisch alle 4 Wochen.
+.PARAMETER SelbstUpdate
+    Prüft auf GitHub (SlayerOfTime154/PC-Wartung), ob es eine neuere Version gibt, und installiert sie nach Rückfrage
+    (mit -Unbeaufsichtigt ohne Rückfrage). Die alte Datei bleibt als Wartung.ps1.bak erhalten. Mit -NurAnzeigen nur prüfen.
+    Im Menü: [U]. Einmal am Tag wird beim Start des Menüs still geprüft (abschaltbar unter [E]).
 #>
 [CmdletBinding()]
 param(
@@ -73,8 +77,13 @@ param(
     [switch]$BackupErzwingen,
     [switch]$Unbeaufsichtigt,
     [switch]$AufgabeEinrichten,
-    [switch]$MitZeitplan
+    [switch]$MitZeitplan,
+    [switch]$SelbstUpdate
 )
+
+# Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
+$script:Version = '2026-12-17.2'
+$script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
 
@@ -84,6 +93,33 @@ $ErrorActionPreference = 'Continue'
 #    Fehlt eine Zeile, erscheint der deutsche Text. Platzhalter wie {0} müssen in beiden Fassungen gleich vorkommen.
 # ---------------------------------------------------------------
 $enPaare = @(
+    # Selbst-Update (2026-12-17)
+    'Selbst-Update', 'Self-update'
+    'Datei zu klein (Download unvollständig?).', 'File too small (download incomplete?).'
+    'Kennung UTF-8 mit BOM fehlt.', 'UTF-8 BOM marker missing.'
+    'Versionsnummer in der Datei passt nicht.', 'Version number in the file does not match.'
+    'Syntaxfehler in der neuen Datei: {0}', 'Syntax error in the new file: {0}'
+    'Eingebettetes Win11Debloat-Paket fehlt.', 'Embedded Win11Debloat package missing.'
+    'Eingebettetes Win11Debloat-Paket ist beschädigt.', 'Embedded Win11Debloat package is damaged.'
+    'Online-Version nicht abrufbar (Internet?): {0}', 'Online version not available (internet?): {0}'
+    'Online-Version nicht erkennbar, nichts geändert.', 'Online version not recognizable, nothing changed.'
+    'Installiert: {0}   Auf GitHub: {1}', 'Installed: {0}   On GitHub: {1}'
+    'PC Maintenance ist aktuell.', 'PC Maintenance is up to date.'
+    'Nur anzeigen: nichts installiert.', 'Display only: nothing installed.'
+    'Dieser Ordner ist ein Git-Klon. Bitte dort mit "git pull" aktualisieren, damit Git nicht durcheinanderkommt.', 'This folder is a Git clone. Please update it there with "git pull" so Git does not get confused.'
+    'Version {0} jetzt herunterladen und installieren?', 'Download and install version {0} now?'
+    'Nicht aktualisiert.', 'Not updated.'
+    'Lade herunter ...', 'Downloading ...'
+    'Download fehlgeschlagen: {0}', 'Download failed: {0}'
+    'Neue Datei abgelehnt, nichts geändert: {0}', 'New file rejected, nothing changed: {0}'
+    'Installation fehlgeschlagen: {0}', 'Installation failed: {0}'
+    'Version {0} installiert. Die alte Fassung liegt als {1}.', 'Version {0} installed. The old version is kept as {1}.'
+    'PC Maintenance startet neu ...', 'PC Maintenance is restarting ...'
+    '  Neue Version {0} verfügbar: [U] Update', '  New version {0} available: [U] update'
+    '5) Einmal am Tag beim Start nach einer neuen Version schauen', '5) Look for a new version once a day at start'
+    'Aktuell: {0}. J = ja, N = nein (Enter = unverändert)', 'Current: {0}. Y = yes, N = no (Enter = unchanged)'
+    'nein', 'no'
+    '[U] Nach neuer Version von PC Maintenance suchen und aktualisieren', '[U] Look for a new version of PC Maintenance and update'
     # Neue Module (2026-12-17)
     'Windows Update reparieren', 'Repair Windows Update'
     'Update-Dienste und Update-Cache zurücksetzen', 'Reset update services and update cache'
@@ -604,6 +640,7 @@ function Zeige-Info {
             '    - Logs: Documents\Wartung-Logs   Driver backups: Documents\Wartung-Backups'
             '    - [E] Settings: language, excluded drives, retention, report folder.'
             '    - The language follows Windows (German -> German, otherwise English). Override: -Sprache de or -Sprache en.'
+            '    - [U] looks for a new version on GitHub and installs it (the old file stays as Wartung.ps1.bak).'
             '    - [H] shows this page again.'
         ) | ForEach-Object { Write-Host $_ }
     } else {
@@ -627,6 +664,7 @@ function Zeige-Info {
             '    - Protokolle: Dokumente\Wartung-Logs   Treiber-Sicherungen: Dokumente\Wartung-Backups'
             '    - [E] Einstellungen: Sprache, ausgenommene Laufwerke, Aufbewahrung, Berichtsordner.'
             '    - Die Sprache richtet sich nach Windows (Deutsch -> Deutsch, sonst Englisch). Erzwingen: -Sprache de oder -Sprache en.'
+            '    - [U] sucht auf GitHub nach einer neuen Version und installiert sie (die alte Datei bleibt als Wartung.ps1.bak).'
             '    - [H] zeigt diese Seite wieder an.'
         ) | ForEach-Object { Write-Host $_ }
     }
@@ -704,13 +742,16 @@ function Normalisiere-Laufwerke($liste) {   # "E", "e:", "E:\", "E,F" -> 'E','F'
              Where-Object { $_ -match '^[A-Z]$' } | Select-Object -Unique)
 }
 function Lade-Cfg {
-    $c = @{ Ausgenommen = @(); Letzter = $null; Module = $null; LogTage = 30; BackupAnzahl = 2; BackupTage = 90; TreiberStand = $null; BerichtOrdner = $null; Sprache = $null; InfoGezeigt = $false }
+    $c = @{ Ausgenommen = @(); Letzter = $null; Module = $null; LogTage = 30; BackupAnzahl = 2; BackupTage = 90; TreiberStand = $null; BerichtOrdner = $null; Sprache = $null; InfoGezeigt = $false
+            UpdatePruefung = $true; UpdateGeprueft = $null; UpdateVerfuegbar = $null }
     try {
         $j = Get-Content $cfgDatei -Raw -ErrorAction Stop | ConvertFrom-Json
         $c.Ausgenommen = @(Normalisiere-Laufwerke $j.Ausgenommen); $c.Letzter = $j.Letzter; $c.Module = $j.Module
         $c.TreiberStand = $j.TreiberStand; $c.BerichtOrdner = $j.BerichtOrdner
         if ($j.Sprache -in 'de', 'en') { $c.Sprache = $j.Sprache }
         $c.InfoGezeigt = [bool]$j.InfoGezeigt
+        if ($null -ne $j.UpdatePruefung) { $c.UpdatePruefung = [bool]$j.UpdatePruefung }
+        $c.UpdateGeprueft = $j.UpdateGeprueft; $c.UpdateVerfuegbar = $j.UpdateVerfuegbar
         foreach ($n in 'LogTage', 'BackupAnzahl', 'BackupTage') {
             $w = 0
             if ($null -ne $j.$n -and [int]::TryParse("$($j.$n)", [ref]$w) -and $w -ge 1) { $c[$n] = $w }
@@ -2012,8 +2053,128 @@ function Loese-Auswahl($eingabe) {
     return @($ids | Select-Object -Unique)
 }
 
+# ---------------------------------------------------------------
+# Selbst-Update: neue Fassung von GitHub holen, prüfen, alte Datei als .bak behalten
+# ---------------------------------------------------------------
+function Versions-Teile([string]$v) { return @([regex]::Matches("$v", '\d+') | ForEach-Object { [int64]$_.Value }) }
+function Ist-Neuer([string]$neu, [string]$alt) {
+    $a = @(Versions-Teile $neu); $b = @(Versions-Teile $alt)
+    for ($i = 0; $i -lt [math]::Max($a.Count, $b.Count); $i++) {
+        $x = if ($i -lt $a.Count) { $a[$i] } else { 0 }
+        $y = if ($i -lt $b.Count) { $b[$i] } else { 0 }
+        if ($x -ne $y) { return ($x -gt $y) }
+    }
+    return $false
+}
+function Lade-Bytes([string]$url, [int]$bis = 0, [int]$zeitMs = 15000) {
+    # bis > 0: nur den Anfang der Datei laden (reicht für die Versionsnummer)
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Timeout = $zeitMs; $req.ReadWriteTimeout = $zeitMs; $req.UserAgent = 'PC-Maintenance-Updater'
+    if ($bis -gt 0) { $req.AddRange(0, $bis) }
+    $antwort = $req.GetResponse()
+    try {
+        $ms = New-Object IO.MemoryStream
+        $antwort.GetResponseStream().CopyTo($ms)
+        return , $ms.ToArray()
+    } finally { $antwort.Close() }
+}
+function Version-AusText([string]$text) {
+    if ($text -match "(?m)^\`$script:Version\s*=\s*'([^']+)'") { return $Matches[1] }
+    return $null
+}
+function Hole-OnlineVersion([int]$zeitMs = 15000) {
+    $kopf = [Text.Encoding]::UTF8.GetString((Lade-Bytes ($script:RepoRoh + 'Wartung.ps1') 32767 $zeitMs))
+    return (Version-AusText $kopf)
+}
+function Pruefe-UpdateStill {
+    # einmal am Tag beim Start des Menüs, höchstens ein paar Sekunden; Fehler (kein Internet) werden ignoriert
+    if (-not $script:Cfg.UpdatePruefung) { return }
+    $heute = (Get-Date).ToString('yyyy-MM-dd')
+    if ($script:Cfg.UpdateGeprueft -eq $heute) { return }
+    try {
+        $online = Hole-OnlineVersion 4000
+        $script:Cfg.UpdateVerfuegbar = $(if ($online -and (Ist-Neuer $online $script:Version)) { $online } else { $null })
+        $script:Cfg.UpdateGeprueft = $heute
+        [void](Speichere-Cfg)
+    } catch { }
+}
+function Pruefe-NeueDatei([byte[]]$bytes, [string]$version) {
+    # Gibt $null zurück, wenn die Datei in Ordnung ist, sonst den Grund
+    if ($bytes.Length -lt 200000) { return (T 'Datei zu klein (Download unvollständig?).') }
+    if ($bytes[0] -ne 0xEF -or $bytes[1] -ne 0xBB -or $bytes[2] -ne 0xBF) { return (T 'Kennung UTF-8 mit BOM fehlt.') }
+    $text = [Text.Encoding]::UTF8.GetString($bytes, 3, $bytes.Length - 3)
+    if ((Version-AusText $text) -ne $version) { return (T 'Versionsnummer in der Datei passt nicht.') }
+    $tokens = $null; $fehler = $null
+    [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$fehler)
+    if (@($fehler).Count -gt 0) { return ((T 'Syntaxfehler in der neuen Datei: {0}') -f $fehler[0].Message) }
+    $zeilen = $text -split "`r?`n"
+    $marke = '#' + '##DEBLOAT-PAKET'
+    $start = -1
+    for ($i = $zeilen.Length - 1; $i -ge 0; $i--) { if ($zeilen[$i].StartsWith($marke)) { $start = $i; break } }
+    if ($start -lt 0 -or $zeilen[$start] -notmatch 'sha256=([0-9a-fA-F]{64})') { return (T 'Eingebettetes Win11Debloat-Paket fehlt.') }
+    $soll = $Matches[1].ToLower()
+    $sb = New-Object System.Text.StringBuilder
+    for ($i = $start + 1; $i -lt $zeilen.Length; $i++) { if ($zeilen[$i].StartsWith('#')) { [void]$sb.Append($zeilen[$i].Substring(1).Trim()) } }
+    try { $paket = [Convert]::FromBase64String($sb.ToString()) } catch { return (T 'Eingebettetes Win11Debloat-Paket ist beschädigt.') }
+    $ist = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($paket)) -replace '-', '').ToLower()
+    if ($ist -ne $soll) { return (T 'Eingebettetes Win11Debloat-Paket ist beschädigt.') }
+    return $null
+}
+function Selbst-Update([switch]$Neustart) {
+    Schritt (T 'Selbst-Update')
+    $ziel = $PSCommandPath
+    $ordner = Split-Path -Parent $ziel
+    try { $online = Hole-OnlineVersion }
+    catch { Hinweis ((T 'Online-Version nicht abrufbar (Internet?): {0}') -f $_.Exception.Message); return }
+    if (-not $online) { Hinweis (T 'Online-Version nicht erkennbar, nichts geändert.'); return }
+    Info ((T 'Installiert: {0}   Auf GitHub: {1}') -f $script:Version, $online)
+    $script:Cfg.UpdateGeprueft = (Get-Date).ToString('yyyy-MM-dd')
+    if (-not (Ist-Neuer $online $script:Version)) {
+        $script:Cfg.UpdateVerfuegbar = $null; [void](Speichere-Cfg)
+        Gut (T 'PC Maintenance ist aktuell.'); return
+    }
+    $script:Cfg.UpdateVerfuegbar = $online; [void](Speichere-Cfg)
+    if ($NurAnzeigen) { Info (T 'Nur anzeigen: nichts installiert.'); return }
+    if ((Test-Path -LiteralPath (Join-Path $ordner '.git')) -or (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $ordner) '.git'))) {
+        Info (T 'Dieser Ordner ist ein Git-Klon. Bitte dort mit "git pull" aktualisieren, damit Git nicht durcheinanderkommt.'); return
+    }
+    $frage = (T 'Version {0} jetzt herunterladen und installieren?') -f $online
+    if (-not (($SelbstUpdate -and $Unbeaufsichtigt) -or (JaNein $frage))) { Info (T 'Nicht aktualisiert.'); return }
+    try {
+        Info (T 'Lade herunter ...')
+        $neu = Lade-Bytes ($script:RepoRoh + 'Wartung.ps1') 0 120000
+        $bat = Lade-Bytes ($script:RepoRoh + 'Start-Wartung.bat') 0 30000
+    } catch { Hinweis ((T 'Download fehlgeschlagen: {0}') -f $_.Exception.Message); return }
+    $grund = Pruefe-NeueDatei $neu $online
+    if ($grund) { Hinweis ((T 'Neue Datei abgelehnt, nichts geändert: {0}') -f $grund); return }
+    try {
+        Copy-Item -LiteralPath $ziel -Destination "$ziel.bak" -Force -ErrorAction Stop
+        [IO.File]::WriteAllBytes("$ziel.neu", $neu)
+        Move-Item -LiteralPath "$ziel.neu" -Destination $ziel -Force -ErrorAction Stop
+        try { Unblock-File -LiteralPath $ziel -ErrorAction SilentlyContinue } catch { }
+        $batPfad = Join-Path $ordner 'Start-Wartung.bat'
+        if ([Text.Encoding]::ASCII.GetString($bat) -match 'Wartung\.ps1') {
+            [IO.File]::WriteAllBytes($batPfad, $bat)
+            try { Unblock-File -LiteralPath $batPfad -ErrorAction SilentlyContinue } catch { }
+        }
+    } catch {
+        Hinweis ((T 'Installation fehlgeschlagen: {0}') -f $_.Exception.Message)
+        if ((Test-Path -LiteralPath "$ziel.bak") -and -not (Test-Path -LiteralPath $ziel)) { Copy-Item -LiteralPath "$ziel.bak" -Destination $ziel -Force }
+        return
+    }
+    $script:Cfg.UpdateVerfuegbar = $null; [void](Speichere-Cfg)
+    Gut ((T 'Version {0} installiert. Die alte Fassung liegt als {1}.') -f $online, "$ziel.bak")
+    if ($Neustart) {
+        Info (T 'PC Maintenance startet neu ...')
+        Start-Sleep -Seconds 2
+        try { Stop-Transcript | Out-Null } catch { }
+        Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$ziel`"")
+        exit
+    }
+}
+
 function Zeige-Kopf {
-    Write-Host 'PC Maintenance' -ForegroundColor White
+    Write-Host ('PC Maintenance ' + $script:Version) -ForegroundColor White
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $frei = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':') -ErrorAction Stop).Free / 1GB
@@ -2023,6 +2184,9 @@ function Zeige-Kopf {
     Write-Host ((T '  Letzter Lauf: {0}') -f (Letzter-Lauf)) -ForegroundColor DarkGray
     if ($script:Aus.Count -gt 0) { Write-Host ((T '  Ausgenommene Laufwerke: {0}') -f (($script:Aus | ForEach-Object { "${_}:" }) -join ', ')) -ForegroundColor DarkGray }
     Write-Host (T '  Sprache: Deutsch (ändern unter [E])') -ForegroundColor DarkGray
+    if ($script:Cfg.UpdateVerfuegbar -and (Ist-Neuer $script:Cfg.UpdateVerfuegbar $script:Version)) {
+        Write-Host ((T '  Neue Version {0} verfügbar: [U] Update') -f $script:Cfg.UpdateVerfuegbar) -ForegroundColor Yellow
+    }
 }
 
 function Bearbeite-Einstellungen {
@@ -2074,6 +2238,11 @@ function Bearbeite-Einstellungen {
         $script:AktSprache = $(if ($neueSprache -eq 'auto') { Windows-Sprache } else { $neueSprache })   # gilt sofort, auch nach -Sprache
         $geaendert = $true
     }
+    Write-Host ''
+    Write-Host (T '5) Einmal am Tag beim Start nach einer neuen Version schauen') -ForegroundColor White
+    $up = (Read-Host ((T 'Aktuell: {0}. J = ja, N = nein (Enter = unverändert)') -f $(if ($script:Cfg.UpdatePruefung) { T 'ja' } else { T 'nein' }))).Trim()
+    if ($up -match '^(j|y)') { $script:Cfg.UpdatePruefung = $true; $geaendert = $true }
+    elseif ($up -match '^n') { $script:Cfg.UpdatePruefung = $false; $script:Cfg.UpdateVerfuegbar = $null; $geaendert = $true }
     if ($geaendert) { if (Speichere-Cfg) { Gut (T 'Einstellungen gespeichert.') } else { Hinweis (T 'Einstellungen konnten nicht gespeichert werden.') } }
     Start-Sleep -Seconds 2
 }
@@ -2089,10 +2258,12 @@ function Zeige-Menue {
         foreach ($m in $script:Registry) { $i++; Write-Host ("[{0,2}]{1} {2,-28} {3}" -f $i, $(if ($m.Standard) { '*' } else { ' ' }), (T $m.Name), (T $m.Info)) }
         Write-Host ''
         Write-Host (T '[S] Standardlauf (* markiert)   [K] Komplett (alle außer Debloat und Neustart-Optionen)   [E] Einstellungen   [H] Hilfe   [0] Beenden')
+        Write-Host (T '[U] Nach neuer Version von PC Maintenance suchen und aktualisieren')
         $eingabe = Read-Host (T 'Auswahl (z. B. 3,6,11 oder S)')
         if ($eingabe -match '^\s*0\s*$') { return @() }
         if ($eingabe -match '^\s*[eE]\s*$') { Bearbeite-Einstellungen; continue }
         if ($eingabe -match '^\s*[hH?]\s*$') { Zeige-Info; continue }
+        if ($eingabe -match '^\s*[uU]\s*$') { Selbst-Update -Neustart; [void](Read-Host (T 'Enter = weiter')); continue }
 
         $tokens = foreach ($t in ($eingabe -split '[,;\s]+' | Where-Object { $_ })) {
             if ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $script:Registry.Count) { $script:Registry[[int]$t - 1].Id }
@@ -2195,6 +2366,13 @@ if ($AufgabeEinrichten) {
 # ---------------------------------------------------------------
 # Fernabfrage (-ComputerName) und direkter Neustart-Modus (-Startmodus), jeweils ohne Menü
 # ---------------------------------------------------------------
+if ($SelbstUpdate) {
+    Selbst-Update
+    try { Stop-Transcript | Out-Null } catch { }
+    if (-not $Unbeaufsichtigt) { Read-Host (T 'Fertig. Zum Schließen Enter drücken') }
+    exit
+}
+
 if ($ComputerName) {
     Schritt (T 'Fernabfrage (nur lesend)')
     foreach ($pc in $ComputerName) {
@@ -2235,6 +2413,7 @@ if ($Module -or $Unbeaufsichtigt) {
         $script:Cfg.InfoGezeigt = $true
         [void](Speichere-Cfg)
     }
+    Pruefe-UpdateStill
     while ($true) {
         $ids = Zeige-Menue
         if ($ids.Count -eq 0) { break }
