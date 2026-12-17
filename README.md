@@ -50,8 +50,45 @@ Parameter names are German: `-NurAnzeigen` = show only, `-Unbeaufsichtigt` = una
 
 Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Documents\Wartung-Backups`.
 
+## Modules
+
+`*` = part of the standard run (`S`). `Komplett` (`K`) runs everything except the modules marked "interactive".
+
+| Module (`-Module` name) | What it does |
+|---|---|
+| Restore point (`Restore`) * | Creates a restore point first |
+| Driver backup (`TreiberBackup`) | Exports all third-party drivers |
+| Driver cleanup (`Treiber`) * | Removes outdated, unused driver packages (with backup) |
+| Driver updates (`TreiberUpdate`) * | New drivers from Windows Update |
+| Windows updates (`WinUpdate`) | Software updates from Windows Update |
+| Repair Windows Update (`WUReparatur`), interactive | Stops the update services, renames the update cache (`SoftwareDistribution`, `catroot2`) to `.old`, starts the services again |
+| Programs (`Winget`) * | Updates programs and Store apps with winget, plus Chocolatey and Scoop if installed |
+| Microsoft 365 / Office (`Office`) * | Starts the Office update |
+| Defender (`Defender`) | Signatures + quick scan |
+| Security check (`Sicherheit`) * | Traffic light for firewall, UAC, BitLocker, Defender, Secure Boot, TPM, SMB1 (read only) |
+| Clean up (`Aufraeumen`) | Temp files, component store, recycle bin |
+| Browser cache (`Browser`) | Clears the cache of Edge, Chrome, Brave, Firefox; asks before closing a running browser |
+| Archive (`Archiv`) | Deletes old logs and driver backups |
+| Warnings (`Warnungen`) * | Free space, disks, uptime, time since last maintenance |
+| Export report (`Export`) | Status as HTML + JSON, including security check and history |
+| Support package (`Supportpaket`) | ZIP with logs, report, system info, program list, error events for someone who helps you |
+| System files (`Integritaet`) | DISM + SFC |
+| Drives (`Laufwerke`) | Health/SMART, usage, chkdsk, TRIM |
+| Largest folders (`GrosseOrdner`) | Shows what fills the system drive (display only) |
+| Network (`Netzwerk`) | DNS flush, test, optional reset |
+| System report (`Bericht`) | Uptime, RAM, startup, errors, crashes |
+| Check startup (`Autostart`) | Flags startup entries with missing files or invalid signatures (display only) |
+| Hardware inventory (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
+| Battery report (`Akku`) | Battery health (design vs. full charge capacity) and the Windows battery report (laptops only) |
+| Memory test (`Speichertest`), interactive | Opens Windows Memory Diagnostic |
+| Debloat (`Debloat`), interactive | Win11Debloat |
+| Restart options (`Startoptionen`), interactive | Safe mode, UEFI/BIOS, advanced startup |
+
+Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.json` (last 50 runs). The summary compares free space and notes with the previous run; the HTML report shows the last 10 runs.
+
 ## Important
 
+- Browser cache and battery report work on the Windows account that confirmed the administrator prompt. If you type in a different administrator account there, that account's browser cache is cleared.
 - Do not edit anything below the `###DEBLOAT-PAKET` line at the end of `Wartung.ps1`; it is verified by SHA-256.
 - Save `Wartung.ps1` only as UTF-8 with BOM, otherwise Windows PowerShell 5.1 shows special characters wrongly.
 - Downloading from GitHub: green **Code** button > **Download ZIP**. Windows may mark the file as "from the internet": right-click the ZIP > Properties > tick **Unblock**, then extract.
@@ -134,8 +171,45 @@ Alle Parameter mit Beschreibung stehen im Kopfkommentar von `Wartung.ps1` (oder 
 
 Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sicherungen unter `Dokumente\Wartung-Backups`.
 
+## Module
+
+`*` = gehört zum Standardlauf (`S`). `Komplett` (`K`) startet alles außer den als „interaktiv“ markierten Modulen.
+
+| Modul (`-Module`-Name) | Was es macht |
+|---|---|
+| Wiederherstellungspunkt (`Restore`) * | Legt zuerst einen Wiederherstellungspunkt an |
+| Treiber-Sicherung (`TreiberBackup`) | Exportiert alle Fremdtreiber |
+| Treiber aufräumen (`Treiber`) * | Entfernt veraltete, unbenutzte Treiberpakete (mit Sicherung) |
+| Treiber-Updates (`TreiberUpdate`) * | Neue Treiber über Windows Update |
+| Windows-Updates (`WinUpdate`) | Software-Updates über Windows Update |
+| Windows Update reparieren (`WUReparatur`), interaktiv | Stoppt die Update-Dienste, benennt den Update-Cache (`SoftwareDistribution`, `catroot2`) in `.old` um und startet die Dienste wieder |
+| Programme (`Winget`) * | Aktualisiert Programme und Store-Apps per winget, dazu Chocolatey und Scoop, falls installiert |
+| Microsoft 365 / Office (`Office`) * | Stößt das Office-Update an |
+| Defender (`Defender`) | Signaturen + Schnellscan |
+| Sicherheits-Check (`Sicherheit`) * | Ampel für Firewall, UAC, BitLocker, Defender, Secure Boot, TPM, SMB1 (nur lesen) |
+| Aufräumen (`Aufraeumen`) | Temp-Dateien, Komponentenspeicher, Papierkorb |
+| Browser-Cache (`Browser`) | Leert den Cache von Edge, Chrome, Brave, Firefox; fragt, bevor ein laufender Browser geschlossen wird |
+| Archiv-Pflege (`Archiv`) | Löscht alte Logs und Treiber-Sicherungen |
+| Warnungen (`Warnungen`) * | Speicherplatz, Datenträger, Neustart, Wartungs-Alter |
+| Bericht exportieren (`Export`) | Status als HTML + JSON, mit Sicherheits-Check und Verlauf |
+| Support-Paket (`Supportpaket`) | ZIP mit Logs, Bericht, Systeminfo, Programmliste und Fehlerereignissen für jemanden, der dir hilft |
+| Systemdateien (`Integritaet`) | DISM + SFC |
+| Laufwerke (`Laufwerke`) | Health/SMART, Belegung, chkdsk, TRIM |
+| Größte Ordner (`GrosseOrdner`) | Zeigt, was das Systemlaufwerk belegt (nur Anzeige) |
+| Netzwerk (`Netzwerk`) | DNS leeren, Test, optional Reset |
+| Systembericht (`Bericht`) | Uptime, RAM, Autostart, Fehler, Abstürze |
+| Autostart prüfen (`Autostart`) | Markiert Autostart-Einträge mit fehlender Datei oder ungültiger Signatur (nur Anzeige) |
+| Hardware-Inventar (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
+| Akku-Bericht (`Akku`) | Akku-Zustand (Nennkapazität gegen aktuelle Kapazität) und der Windows-Akkubericht (nur Laptops) |
+| Speichertest (`Speichertest`), interaktiv | Öffnet die Windows-Speicherdiagnose |
+| Windows entrümpeln (`Debloat`), interaktiv | Win11Debloat |
+| Neustart-Optionen (`Startoptionen`), interaktiv | Abgesicherter Modus, UEFI/BIOS, erweiterte Startoptionen |
+
+Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.json` gespeichert (die letzten 50). Die Zusammenfassung vergleicht freien Platz und Hinweise mit dem vorigen Lauf, der HTML-Bericht zeigt die letzten 10 Läufe.
+
 ## Wichtig
 
+- Browser-Cache und Akku-Bericht gelten für das Windows-Konto, mit dem die Administrator-Abfrage bestätigt wurde. Wird dort ein anderes Administratorkonto eingetippt, wird dessen Browser-Cache geleert.
 - Den Teil ab der Zeile `###DEBLOAT-PAKET` am Ende von `Wartung.ps1` nicht verändern. Er wird beim Entpacken per SHA-256 geprüft.
 - `Wartung.ps1` nur als UTF-8 mit BOM speichern, sonst zeigt Windows PowerShell 5.1 die Umlaute falsch an.
 - Zum Herunterladen von GitHub: grüner Button **Code** > **Download ZIP**, dann ZIP entpacken. Windows markiert heruntergeladene Dateien eventuell als „aus dem Internet“: Rechtsklick auf die ZIP > Eigenschaften > **Zulassen** anhaken, dann erst entpacken.
@@ -172,6 +246,12 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-17 (Neue Module)**
+- Neu: Sicherheits-Check (Ampel, auch im HTML-Bericht), Windows Update reparieren, Browser-Cache, Support-Paket, Größte Ordner, Autostart prüfen, Akku-Bericht, Speichertest.
+- Programme: zusätzlich Chocolatey und Scoop, wenn installiert.
+- Verlauf: jeder Lauf wird gespeichert; Zusammenfassung und HTML-Bericht vergleichen mit früheren Läufen.
+- Die Modulnummern im Menü haben sich dadurch verschoben.
 
 **2026-12-17 (Name)**
 - Programmname jetzt „PC Maintenance“ (Menü, Info-Seite, Berichte, Desktop-Verknüpfung, Fenstertitel). README: Englisch zuerst, Deutsch darunter.

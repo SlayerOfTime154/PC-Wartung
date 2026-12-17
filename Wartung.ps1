@@ -5,9 +5,12 @@
 
 .DESCRIPTION
     Module (* = Standardlauf):
-      Restore*  TreiberBackup  Treiber*  TreiberUpdate*  WinUpdate  Winget*  Office*  Defender
-      Aufraeumen  Archiv  Warnungen*  Export  Integritaet  Laufwerke  Netzwerk  Bericht  Inventar  Debloat  Startoptionen
-      (Debloat und Startoptionen nur interaktiv)
+      Restore*  TreiberBackup  Treiber*  TreiberUpdate*  WinUpdate  WUReparatur  Winget*  Office*  Defender  Sicherheit*
+      Aufraeumen  Browser  Archiv  Warnungen*  Export  Supportpaket  Integritaet  Laufwerke  GrosseOrdner  Netzwerk  Bericht
+      Autostart  Inventar  Akku  Speichertest  Debloat  Startoptionen
+      (WUReparatur, Speichertest, Debloat und Startoptionen nur interaktiv)
+    Verlauf: Jeder Lauf (außer -NurAnzeigen) speichert freien Platz und Hinweise in Dokumente\Wartung-Logs\verlauf.json;
+    die Zusammenfassung vergleicht mit dem letzten Lauf, der HTML-Bericht zeigt die letzten 10 Läufe.
     Sprache: richtet sich nach der Windows-Anzeigesprache (Deutsch -> Deutsch, sonst Englisch). Ändern im Menü unter [E]
     oder mit -Sprache de / -Sprache en. Beim ersten Start im Menü erscheint eine Info-Seite, später jederzeit unter [H].
     Texte: Im Code steht der deutsche Text in T '...'; die englische Fassung steht in der Tabelle $enPaare (Abschnitt 0).
@@ -81,6 +84,121 @@ $ErrorActionPreference = 'Continue'
 #    Fehlt eine Zeile, erscheint der deutsche Text. Platzhalter wie {0} müssen in beiden Fassungen gleich vorkommen.
 # ---------------------------------------------------------------
 $enPaare = @(
+    # Neue Module (2026-12-17)
+    'Windows Update reparieren', 'Repair Windows Update'
+    'Update-Dienste und Update-Cache zurücksetzen', 'Reset update services and update cache'
+    'Programme, Store-Apps, Chocolatey/Scoop aktualisieren', 'Update programs, Store apps, Chocolatey/Scoop'
+    'Sicherheits-Check', 'Security check'
+    'Firewall, UAC, BitLocker, Defender, Secure Boot, TPM', 'Firewall, UAC, BitLocker, Defender, Secure Boot, TPM'
+    'Browser-Cache', 'Browser cache'
+    'Cache von Edge, Chrome, Brave, Firefox leeren', 'Clear cache of Edge, Chrome, Brave, Firefox'
+    'Support-Paket', 'Support package'
+    'Logs, Bericht, Systemdaten als ZIP für Helfer', 'Logs, report, system data as ZIP for helpers'
+    'Größte Ordner', 'Largest folders'
+    'Was belegt das Systemlaufwerk? (nur Anzeige)', 'What fills the system drive? (display only)'
+    'Autostart prüfen', 'Check startup'
+    'Fehlende Dateien und Signaturen', 'Missing files and signatures'
+    'Akku-Bericht', 'Battery report'
+    'Akku-Zustand und Windows-Akkubericht (Laptops)', 'Battery health and Windows battery report (laptops)'
+    'Speichertest', 'Memory test'
+    'Arbeitsspeicher mit Windows-Speicherdiagnose prüfen', 'Test RAM with Windows Memory Diagnostic'
+    'Sicherheit', 'Security'
+    'Bereich', 'Area'
+    'Detail', 'Detail'
+    'Verlauf (letzte Läufe)', 'History (recent runs)'
+    'Zeit', 'Time'
+    'Module', 'Modules'
+    'Chocolatey meldet Code {0}.', 'Chocolatey reports code {0}.'
+    'prüfen', 'check'
+    'WARNUNG', 'WARNING'
+    'Firewall', 'Firewall'
+    'alle Profile an', 'all profiles on'
+    'aus für: {0}', 'off for: {0}'
+    'nicht abfragbar', 'cannot be read'
+    'Benutzerkontensteuerung', 'User Account Control'
+    'ausgeschaltet', 'turned off'
+    'an, aber Administratoren werden nie gefragt', 'on, but administrators are never asked'
+    'an ({0})', 'on ({0})'
+    'aus (für Laptops empfohlen)', 'off (recommended for laptops)'
+    'nicht verfügbar (z. B. Windows Home)', 'not available (e.g. Windows Home)'
+    'passiv, ein anderer Virenscanner ist aktiv', 'passive, another antivirus is active'
+    'Echtzeitschutz an', 'real-time protection on'
+    'Echtzeitschutz aus', 'real-time protection off'
+    'Defender-Signaturen', 'Defender signatures'
+    '{0} Tage alt', '{0} days old'
+    'nicht abfragbar (evtl. anderer Virenscanner)', 'cannot be read (another antivirus?)'
+    'nicht abfragbar (Legacy-BIOS/CSM oder nicht unterstützt)', 'cannot be read (legacy BIOS/CSM or not supported)'
+    'vorhanden und bereit', 'present and ready'
+    'vorhanden, aber nicht bereit', 'present, but not ready'
+    'nicht vorhanden oder im BIOS aus', 'not present or turned off in the BIOS'
+    'SMB1-Protokoll', 'SMB1 protocol'
+    'an (veraltet und unsicher)', 'on (outdated and insecure)'
+    'Keine roten Punkte.', 'No red items.'
+    '{0} rote Punkte. Einstellungen unter Windows-Sicherheit bzw. Systemsteuerung prüfen.', '{0} red items. Check the settings in Windows Security or Control Panel.'
+    '{0}: {1:N0} MB', '{0}: {1:N0} MB'
+    'Hilft, wenn Windows-Updates hängen oder immer wieder fehlschlagen. Installierte Updates bleiben erhalten; der Update-Verlauf in den Einstellungen ist danach leer.', 'Helps when Windows updates hang or keep failing. Installed updates stay; the update history in Settings will be empty afterwards.'
+    'Windows Update jetzt zurücksetzen?', 'Reset Windows Update now?'
+    'Nicht zurückgesetzt.', 'Not reset.'
+    'Dienst {0} ließ sich nicht stoppen: {1}', 'Service {0} could not be stopped: {1}'
+    '{0} umbenannt in {1}', '{0} renamed to {1}'
+    '{0} nicht umbenannt (evtl. ist ein Dienst wieder angelaufen): {1}', '{0} not renamed (a service may have started again): {1}'
+    'Dienst {0} ließ sich nicht starten: {1}', 'Service {0} could not be started: {1}'
+    'Windows Update zurückgesetzt. Nach dem Neustart erneut nach Updates suchen (Modul "Windows-Updates").', 'Windows Update has been reset. After the restart, check for updates again (module "Windows updates").'
+    'Die .old-Ordner werden beim nächsten Zurücksetzen gelöscht und können auch von Hand gelöscht werden.', 'The .old folders are deleted at the next reset and can also be deleted by hand.'
+    '{0}: {1:N1} MB Cache würden gelöscht.', '{0}: {1:N1} MB of cache would be deleted.'
+    '{0} läuft noch (evtl. nur im Hintergrund). Jetzt beenden? Offene Tabs kommen beim nächsten Start meist wieder.', '{0} is still running (possibly only in the background). Close it now? Open tabs usually come back at the next start.'
+    '{0}: übersprungen, weil er läuft.', '{0}: skipped because it is running.'
+    '{0}: {1:N1} MB Cache gelöscht.', '{0}: {1:N1} MB of cache deleted.'
+    'Kein Cache von Edge, Chrome, Brave oder Firefox gefunden.', 'No cache of Edge, Chrome, Brave or Firefox found.'
+    'Zusammen: {0:N1} MB (Nur anzeigen, nichts gelöscht).', 'Total: {0:N1} MB (display only, nothing deleted).'
+    'Zusammen: {0:N1} MB frei.', 'Total: {0:N1} MB freed.'
+    'Gelöscht wird nur der Cache: Lesezeichen, Passwörter, Verlauf und Anmeldungen bleiben.', 'Only the cache is deleted: bookmarks, passwords, history and logins stay.'
+    'Daten werden gesammelt (dauert etwa eine Minute) ...', 'Collecting data (takes about a minute) ...'
+    '{0} nicht kopiert: {1}', '{0} not copied: {1}'
+    'Statusbericht fehlt im Paket: {0}', 'Status report missing from the package: {0}'
+    'Support-Paket gespeichert: {0}', 'Support package saved: {0}'
+    'Enthält Computername, Benutzername, Programmliste und Netzwerkdaten. Nur an Personen weitergeben, denen du vertraust.', 'Contains computer name, user name, program list and network data. Only share it with people you trust.'
+    'Support-Paket nicht erstellt: {0}', 'Support package not created: {0}'
+    'Ordnergrößen auf {0} werden gemessen (kann einige Minuten dauern) ...', 'Measuring folder sizes on {0} (can take a few minutes) ...'
+    'Größte Einträge auf {0}\', 'Largest entries on {0}\'
+    'Größte Unterordner', 'Largest subfolders'
+    'Nur Anzeige, hier wird nichts gelöscht. Ordner ohne Zugriffsrechte fehlen, die Werte können daher etwas zu klein sein.', 'Display only, nothing is deleted here. Folders without access rights are missing, so the values can be a little too small.'
+    'C:\Windows\WinSxS wirkt größer, als es ist (viele Dateien sind nur verlinkt). Aufräumen dort nur über das Modul "Aufräumen".', 'C:\Windows\WinSxS looks bigger than it is (many files are only linked). Clean it only with the "Clean up" module.'
+    'Keine Autostart-Einträge gefunden.', 'No startup entries found.'
+    'Datei fehlt', 'file missing'
+    'nicht signiert', 'not signed'
+    'signiert', 'signed'
+    'Signatur ungültig', 'signature invalid'
+    'Herausgeber', 'Publisher'
+    'Datei', 'File'
+    'Autostart "{0}": {1}. Eintrag im Task-Manager (Reiter Autostart) prüfen bzw. deaktivieren.', 'Startup "{0}": {1}. Check or disable the entry in Task Manager (Startup apps tab).'
+    '{0} Einträge ohne digitale Signatur. Das ist nicht automatisch schlimm, aber unbekannte Einträge lieber prüfen.', '{0} entries without a digital signature. That is not bad by itself, but check entries you do not know.'
+    'Keine fehlenden Dateien oder ungültigen Signaturen.', 'No missing files or invalid signatures.'
+    'Nur Anzeige, hier wird nichts geändert.', 'Display only, nothing is changed here.'
+    'Kein Akku gefunden (z. B. Desktop-PC), nichts zu tun.', 'No battery found (e.g. desktop PC), nothing to do.'
+    'Nennkapazität wird vom Gerät nicht gemeldet.', 'The device does not report the design capacity.'
+    'Akku {0}: Nennkapazität {1:N0} mWh, voll geladen jetzt {2:N0} mWh = {3} %', 'Battery {0}: design capacity {1:N0} mWh, full charge now {2:N0} mWh = {3} %'
+    'Der Akku hat deutlich nachgelassen (unter 60 %). Ein Austausch lohnt sich wahrscheinlich.', 'The battery has worn down a lot (below 60 %). A replacement is probably worth it.'
+    'Der Akku hat etwas nachgelassen (unter 80 %). Nach einigen Jahren ist das normal.', 'The battery has worn down a little (below 80 %). That is normal after a few years.'
+    'Die Akku-Kapazität ist gut.', 'The battery capacity is good.'
+    'Kapazität nicht direkt lesbar: {0}', 'Capacity cannot be read directly: {0}'
+    'Ladezyklen: {0}', 'Charge cycles: {0}'
+    'Ausführlicher Akku-Bericht von Windows: {0}', 'Detailed battery report from Windows: {0}'
+    'powercfg /batteryreport meldet Code {0}.', 'powercfg /batteryreport reports code {0}.'
+    'Akku-Bericht nicht gespeichert: {0}', 'Battery report not saved: {0}'
+    'Letztes Ergebnis ({0:dd.MM.yyyy HH:mm}): {1}', 'Last result ({0:yyyy-MM-dd HH:mm}): {1}'
+    'Bisher kein Ergebnis eines Windows-Speichertests gefunden.', 'No result of a Windows memory test found so far.'
+    'Der Test läuft beim Neustart vor Windows (etwa 10 bis 30 Minuten). Danach startet Windows normal und zeigt das Ergebnis nach der Anmeldung.', 'The test runs at restart before Windows (about 10 to 30 minutes). Then Windows starts normally and shows the result after you sign in.'
+    'Windows-Speicherdiagnose jetzt öffnen?', 'Open Windows Memory Diagnostic now?'
+    'Nicht gestartet.', 'Not started.'
+    'Speicherdiagnose geöffnet. Im Fenster wählen: sofort neu starten und testen, oder beim nächsten Start testen.', 'Memory Diagnostic opened. In the window choose: restart now and test, or test at the next start.'
+    'Speicherdiagnose nicht startbar: {0}', 'Memory Diagnostic could not be started: {0}'
+    'Verlauf nicht gespeichert: {0}', 'History not saved: {0}'
+    'Verlauf: erster gespeicherter Lauf. Ab dem nächsten Lauf gibt es hier einen Vergleich.', 'History: first saved run. From the next run on there is a comparison here.'
+    'Vergleich mit dem letzten Lauf ({0}):', 'Compared with the last run ({0}):'
+    '  {0} frei: {1} GB (vorher {2} GB, Änderung {3:+0.0;-0.0;0.0} GB)', '  {0} free: {1} GB (before {2} GB, change {3:+0.0;-0.0;0.0} GB)'
+    '  {0} frei: {1} GB (neu)', '  {0} free: {1} GB (new)'
+    '  Hinweise: {0} (vorher {1}, gleiche Module)', '  Notes: {0} (before {1}, same modules)'
     # Treiber (Übersicht und Updates)
     'Geräte-Zuordnung nicht lesbar, es wird nur nach Version entschieden: {0}', 'Device mapping not readable, deciding by version only: {0}'
     '{0} Treiberpakete von Drittanbietern gefunden, {1} davon werden von Geräten benutzt.', '{0} third-party driver packages found, {1} of them are used by devices.'
@@ -159,7 +277,6 @@ $enPaare = @(
     'Windows-Updates', 'Windows updates'
     'Software-Updates über Windows Update', 'Software updates via Windows Update'
     'Programme (winget)', 'Programs (winget)'
-    'Alle Programme + Store-Apps aktualisieren', 'Update all programs + Store apps'
     'Microsoft 365 / Office', 'Microsoft 365 / Office'
     'Office-Update anstoßen', 'Trigger Office update'
     'Defender', 'Defender'
@@ -471,8 +588,10 @@ function Zeige-Info {
         @(
             ''
             '  What it does'
-            '    Checks and maintains Windows in separate modules: restore point, drivers, updates, programs (winget),'
-            '    Office, Defender, cleanup, drives, network, reports, hardware inventory, debloat and restart options.'
+            '    Checks and maintains Windows in separate modules: restore point, drivers, updates, programs (winget,'
+            '    Chocolatey, Scoop), Office, Defender, security check, cleanup, browser cache, drives, largest folders,'
+            '    network, reports, startup check, hardware inventory, battery, memory test, debloat and restart options.'
+            '    Each run is saved in a history; the summary compares it with the previous run.'
             ''
             '  How to use it'
             '    1. Enter the module numbers in the menu, e.g. 3,6,11 - or S for the standard run (modules marked with *).'
@@ -492,8 +611,10 @@ function Zeige-Info {
         @(
             ''
             '  Was es macht'
-            '    Prüft und pflegt Windows in einzelnen Modulen: Wiederherstellungspunkt, Treiber, Updates, Programme (winget),'
-            '    Office, Defender, Aufräumen, Laufwerke, Netzwerk, Berichte, Hardware-Inventar, Entrümpeln und Neustart-Optionen.'
+            '    Prüft und pflegt Windows in einzelnen Modulen: Wiederherstellungspunkt, Treiber, Updates, Programme (winget,'
+            '    Chocolatey, Scoop), Office, Defender, Sicherheits-Check, Aufräumen, Browser-Cache, Laufwerke, größte Ordner,'
+            '    Netzwerk, Berichte, Autostart-Prüfung, Hardware-Inventar, Akku, Speichertest, Entrümpeln und Neustart-Optionen.'
+            '    Jeder Lauf wird im Verlauf gespeichert; die Zusammenfassung vergleicht mit dem letzten Lauf.'
             ''
             '  So benutzt du es'
             '    1. Im Menü die Nummern der Module eingeben, z. B. 3,6,11 - oder S für den Standardlauf (mit * markiert).'
@@ -576,6 +697,7 @@ $backupOrdner = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Wartung
 
 # Einstellungen: Sprache, ausgenommene Laufwerke (dauerhaft + per Parameter), Aufbewahrung und letzter Lauf in einer JSON-Datei
 $cfgDatei = Join-Path $logOrdner 'einstellungen.json'
+$verlaufDatei = Join-Path $logOrdner 'verlauf.json'
 function Normalisiere-Laufwerke($liste) {   # "E", "e:", "E:\", "E,F" -> 'E','F'
     return @(@($liste) | ForEach-Object { "$_" -split '[,;\s]+' } | Where-Object { $_ } |
              ForEach-Object { $_.Trim().TrimEnd('\').TrimEnd(':').ToUpper() } |
@@ -739,10 +861,17 @@ function Schreibe-Bericht($s) {
     $ordner = Berichtsordner
     New-Item -ItemType Directory -Path $ordner -Force -ErrorAction Stop | Out-Null
     $basis = Join-Path $ordner ('{0}_{1:yyyy-MM-dd}' -f $s.Computer, (Get-Date))
+    $sich = @(); $verlauf = @()
+    if ($s.Computer -eq $env:COMPUTERNAME) {   # nur für diesen PC: Sicherheits-Check und Verlauf ergänzen
+        $sich = @(Hole-Sicherheit)
+        $verlauf = @(Lade-Verlauf | Where-Object { $_.Computer -eq $s.Computer } | Select-Object -Last 10)
+        $s | Add-Member -NotePropertyName Sicherheit -NotePropertyValue $sich -Force
+        $s | Add-Member -NotePropertyName Verlauf -NotePropertyValue $verlauf -Force
+    }
     $s | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$basis.json" -Encoding UTF8 -ErrorAction Stop
     $e = { param($t) [Net.WebUtility]::HtmlEncode("$t") }
     $h = New-Object System.Text.StringBuilder
-    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:AktSprache)'><head><meta charset='utf-8'><title>PC Maintenance $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}</style></head><body>")
+    [void]$h.AppendLine("<!DOCTYPE html><html lang='$($script:AktSprache)'><head><meta charset='utf-8'><title>PC Maintenance $(& $e $s.Computer)</title><style>body{font-family:Segoe UI,Arial,sans-serif;margin:2em}table{border-collapse:collapse;margin-bottom:1em}td,th{border:1px solid #bbb;padding:4px 10px;text-align:left}.w{color:#b00}.ok{color:#070}.g{color:#a60}.grau{color:#777}</style></head><body>")
     [void]$h.AppendLine("<h1>$(& $e $s.Computer)</h1><p>$(& $e $s.Windows)<br>$(& $e (T 'Stand')): $(& $e $s.Zeit), $(& $e ((T 'letzter Neustart vor {0} Tagen') -f $s.UptimeTage))</p><h2>$(& $e (T 'Warnungen'))</h2>")
     if (@($s.Warnungen).Count -eq 0) { [void]$h.AppendLine("<p class='ok'>$(& $e (T 'Keine Warnungen.'))</p>") }
     else { [void]$h.AppendLine('<ul>'); foreach ($x in @($s.Warnungen)) { [void]$h.AppendLine("<li class='w'>$(& $e $x)</li>") }; [void]$h.AppendLine('</ul>') }
@@ -750,7 +879,22 @@ function Schreibe-Bericht($s) {
     foreach ($l in @($s.Laufwerke)) { [void]$h.AppendLine("<tr><td>$(& $e $l.Laufwerk)</td><td>$(& $e $l.GesamtGB)</td><td>$(& $e $l.FreiGB)</td><td>$(& $e $l.FreiProzent)</td></tr>") }
     [void]$h.AppendLine("</table><h2>$(& $e (T 'Datenträger'))</h2><table><tr><th>$(& $e (T 'Name'))</th><th>$(& $e (T 'Typ'))</th><th>$(& $e (T 'Zustand'))</th><th>$(& $e (T 'Temp. °C'))</th><th>$(& $e (T 'Verschleiß %'))</th></tr>")
     foreach ($d in @($s.Platten)) { [void]$h.AppendLine("<tr><td>$(& $e $d.Name)</td><td>$(& $e $d.Typ)</td><td>$(& $e $d.Zustand)</td><td>$(& $e $d.TempC)</td><td>$(& $e $d.VerschleissProzent)</td></tr>") }
-    [void]$h.AppendLine('</table></body></html>')
+    [void]$h.AppendLine('</table>')
+    if ($sich.Count -gt 0) {
+        $klasse = @{ Gruen = 'ok'; Gelb = 'g'; Rot = 'w'; Grau = 'grau' }
+        [void]$h.AppendLine("<h2>$(& $e (T 'Sicherheit'))</h2><table><tr><th>$(& $e (T 'Bereich'))</th><th>$(& $e (T 'Status'))</th><th>$(& $e (T 'Detail'))</th></tr>")
+        foreach ($z in $sich) { [void]$h.AppendLine("<tr><td>$(& $e $z.Bereich)</td><td class='$($klasse[$z.Ampel])'>$(& $e (Ampel-Wort $z.Ampel))</td><td>$(& $e $z.Detail)</td></tr>") }
+        [void]$h.AppendLine('</table>')
+    }
+    if ($verlauf.Count -gt 0) {
+        [void]$h.AppendLine("<h2>$(& $e (T 'Verlauf (letzte Läufe)'))</h2><table><tr><th>$(& $e (T 'Zeit'))</th><th>$(& $e (T 'Module'))</th><th>$(& $e (T 'Hinweise'))</th><th>$(& $e (T 'Frei GB'))</th></tr>")
+        foreach ($v in $verlauf) {
+            $frei = (@($v.Laufwerke) | ForEach-Object { "$($_.Laufwerk) $($_.FreiGB)" }) -join ', '
+            [void]$h.AppendLine("<tr><td>$(& $e $v.Zeit)</td><td>$(& $e $v.Module)</td><td>$(& $e $v.Hinweise)</td><td>$(& $e $frei)</td></tr>")
+        }
+        [void]$h.AppendLine('</table>')
+    }
+    [void]$h.AppendLine('</body></html>')
     Set-Content -LiteralPath "$basis.html" -Value $h.ToString() -Encoding UTF8 -ErrorAction Stop
     return $basis
 }
@@ -769,18 +913,26 @@ $script:Registry = @(
     @('Treiber',       'Treiber aufräumen',        'Veraltete Pakete entfernen (mit Sicherung)',   $true),
     @('TreiberUpdate', 'Treiber-Updates',          'Neue Treiber über Windows Update',             $true),
     @('WinUpdate',     'Windows-Updates',          'Software-Updates über Windows Update',         $false),
-    @('Winget',        'Programme (winget)',       'Alle Programme + Store-Apps aktualisieren',    $true),
+    @('WUReparatur',   'Windows Update reparieren', 'Update-Dienste und Update-Cache zurücksetzen', $false, $true),
+    @('Winget',        'Programme (winget)',       'Programme, Store-Apps, Chocolatey/Scoop aktualisieren', $true),
     @('Office',        'Microsoft 365 / Office',   'Office-Update anstoßen',                       $true),
     @('Defender',      'Defender',                 'Signaturen + Schnellscan',                     $false),
+    @('Sicherheit',    'Sicherheits-Check',        'Firewall, UAC, BitLocker, Defender, Secure Boot, TPM', $true),
     @('Aufraeumen',    'Aufräumen',                'Temp, Komponentenspeicher, Papierkorb',        $false),
+    @('Browser',       'Browser-Cache',            'Cache von Edge, Chrome, Brave, Firefox leeren', $false),
     @('Archiv',        'Archiv-Pflege',            'Alte Logs und Treiber-Sicherungen löschen',    $false),
     @('Warnungen',     'Warnungen',                'Speicher, Datenträger, Neustart, Wartungs-Alter', $true),
     @('Export',        'Bericht exportieren',      'Status als HTML + JSON speichern (z. B. USB-Stick)', $false),
+    @('Supportpaket',  'Support-Paket',            'Logs, Bericht, Systemdaten als ZIP für Helfer', $false),
     @('Integritaet',   'Systemdateien (DISM/SFC)', 'Windows-Abbild und Systemdateien prüfen',      $false),
     @('Laufwerke',     'Laufwerke',                'Health/SMART, Belegung, chkdsk, TRIM',         $false),
+    @('GrosseOrdner',  'Größte Ordner',            'Was belegt das Systemlaufwerk? (nur Anzeige)', $false),
     @('Netzwerk',      'Netzwerk',                 'DNS leeren, Test, optional Reset',             $false),
     @('Bericht',       'Systembericht',            'Uptime, RAM, Autostart, Fehler, Abstürze',     $false),
+    @('Autostart',     'Autostart prüfen',         'Fehlende Dateien und Signaturen',              $false),
     @('Inventar',      'Hardware-Inventar',        'Board, BIOS, CPU, RAM-Riegel, GPU, TPM',       $false),
+    @('Akku',          'Akku-Bericht',             'Akku-Zustand und Windows-Akkubericht (Laptops)', $false),
+    @('Speichertest',  'Speichertest',             'Arbeitsspeicher mit Windows-Speicherdiagnose prüfen', $false, $true),
     @('Debloat',       'Windows entrümpeln',       'Win11Debloat: Apps, Telemetrie, Werbung',      $false, $true),
     @('Startoptionen', 'Neustart-Optionen',        'Safe Mode, UEFI/BIOS, erweiterte Startoptionen', $false, $true)
 ) | ForEach-Object {
@@ -1052,16 +1204,33 @@ function Modul-TreiberUpdate {
 function Modul-WinUpdate     { Installiere-Updates 'Software' (T 'Windows-Updates') @('KB', 'Title', 'Size') }
 
 function Modul-Winget {
-    if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-        Hinweis (T 'winget wurde nicht gefunden. Im Microsoft Store "App-Installer" installieren/aktualisieren.')
-        return
+    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
+        & winget.exe source update *> $null
+        & winget.exe upgrade --include-unknown --accept-source-agreements
+        if (-not $NurAnzeigen) {
+            & winget.exe upgrade --all --include-unknown --silent --accept-package-agreements --accept-source-agreements
+            Info (T 'Store-Apps ...')
+            & winget.exe upgrade --all --source msstore --silent --accept-package-agreements --accept-source-agreements
+        }
+    } else { Hinweis (T 'winget wurde nicht gefunden. Im Microsoft Store "App-Installer" installieren/aktualisieren.') }
+
+    # Chocolatey und Scoop nur, wenn sie installiert sind
+    if (Get-Command choco.exe -ErrorAction SilentlyContinue) {
+        Unter 'Chocolatey'
+        & choco.exe outdated
+        if (-not $NurAnzeigen) {
+            & choco.exe upgrade all -y --no-progress
+            if ($LASTEXITCODE -in 1641, 3010) { $script:NeustartEmpfohlen = $true }
+            elseif ($LASTEXITCODE -ne 0) { Hinweis ((T 'Chocolatey meldet Code {0}.') -f $LASTEXITCODE) }
+        }
     }
-    & winget.exe source update *> $null
-    & winget.exe upgrade --include-unknown --accept-source-agreements
-    if ($NurAnzeigen) { return }
-    & winget.exe upgrade --all --include-unknown --silent --accept-package-agreements --accept-source-agreements
-    Info (T 'Store-Apps ...')
-    & winget.exe upgrade --all --source msstore --silent --accept-package-agreements --accept-source-agreements
+    $scoop = Get-Command scoop -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($scoop) {
+        Unter 'Scoop'
+        & $scoop.Source update
+        & $scoop.Source status
+        if (-not $NurAnzeigen) { & $scoop.Source update '*' }
+    }
 }
 
 function Modul-Office {
@@ -1275,6 +1444,371 @@ function Modul-Inventar {
     catch { Info (T 'Secure Boot: nicht abfragbar (Legacy-BIOS/CSM oder nicht unterstützt).') }
     try { $t = Get-Tpm -ErrorAction Stop; Info ((T 'TPM: vorhanden = {0}, bereit = {1}') -f $t.TpmPresent, $t.TpmReady) }
     catch { Info (T 'TPM: nicht abfragbar.') }
+}
+
+# ---------------------------------------------------------------
+# Neue Module (2026-12-17): Sicherheit, WUReparatur, Browser, Supportpaket, GrosseOrdner, Autostart, Akku, Speichertest
+# ---------------------------------------------------------------
+
+# Sicherheits-Check: nur lesen. Ampel: Gruen = OK, Gelb = prüfen, Rot = Warnung, Grau = nicht abfragbar.
+function Sicherheits-Zeile($bereich, $ampel, $detail) { [pscustomobject]@{ Bereich = $bereich; Ampel = $ampel; Detail = $detail } }
+function Ampel-Wort($ampel) { switch ($ampel) { 'Gruen' { T 'OK' } 'Gelb' { T 'prüfen' } 'Rot' { T 'WARNUNG' } default { T 'unbekannt' } } }
+function Hole-Sicherheit {
+    $z = New-Object System.Collections.Generic.List[object]
+
+    $fw = T 'Firewall'
+    try {
+        $fwProfile = $null
+        try { $fwProfile = @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop) } catch { $fwProfile = @(Get-NetFirewallProfile -ErrorAction Stop) }
+        $aus = @($fwProfile | Where-Object { "$($_.Enabled)" -eq 'False' } | ForEach-Object { $_.Name })
+        if ($aus.Count -eq 0) { $z.Add((Sicherheits-Zeile $fw 'Gruen' (T 'alle Profile an'))) }
+        else { $z.Add((Sicherheits-Zeile $fw 'Rot' ((T 'aus für: {0}') -f ($aus -join ', ')))) }
+    } catch { $z.Add((Sicherheits-Zeile $fw 'Grau' (T 'nicht abfragbar'))) }
+
+    $uac = T 'Benutzerkontensteuerung'
+    try {
+        $p = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction Stop
+        if ($p.EnableLUA -eq 0) { $z.Add((Sicherheits-Zeile $uac 'Rot' (T 'ausgeschaltet'))) }
+        elseif ($p.ConsentPromptBehaviorAdmin -eq 0) { $z.Add((Sicherheits-Zeile $uac 'Gelb' (T 'an, aber Administratoren werden nie gefragt'))) }
+        else { $z.Add((Sicherheits-Zeile $uac 'Gruen' (T 'an'))) }
+    } catch { $z.Add((Sicherheits-Zeile $uac 'Grau' (T 'nicht abfragbar'))) }
+
+    try {
+        $bl = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+        if ("$($bl.ProtectionStatus)" -eq 'On') { $z.Add((Sicherheits-Zeile 'BitLocker' 'Gruen' ((T 'an ({0})') -f $bl.EncryptionMethod))) }
+        else { $z.Add((Sicherheits-Zeile 'BitLocker' 'Gelb' (T 'aus (für Laptops empfohlen)'))) }
+    } catch { $z.Add((Sicherheits-Zeile 'BitLocker' 'Grau' (T 'nicht verfügbar (z. B. Windows Home)'))) }
+
+    try {
+        $m = Get-MpComputerStatus -ErrorAction Stop
+        if ("$($m.AMRunningMode)" -match 'Passive|SxS') { $z.Add((Sicherheits-Zeile 'Defender' 'Gelb' (T 'passiv, ein anderer Virenscanner ist aktiv'))) }
+        else {
+            if ($m.RealTimeProtectionEnabled) { $z.Add((Sicherheits-Zeile 'Defender' 'Gruen' (T 'Echtzeitschutz an'))) }
+            else { $z.Add((Sicherheits-Zeile 'Defender' 'Rot' (T 'Echtzeitschutz aus'))) }
+            $alter = [int]$m.AntivirusSignatureAge
+            $ampel = if ($alter -gt 14) { 'Rot' } elseif ($alter -gt 7) { 'Gelb' } else { 'Gruen' }
+            $z.Add((Sicherheits-Zeile (T 'Defender-Signaturen') $ampel ((T '{0} Tage alt') -f $alter)))
+        }
+    } catch { $z.Add((Sicherheits-Zeile 'Defender' 'Grau' (T 'nicht abfragbar (evtl. anderer Virenscanner)'))) }
+
+    try {
+        if (Confirm-SecureBootUEFI -ErrorAction Stop) { $z.Add((Sicherheits-Zeile 'Secure Boot' 'Gruen' (T 'an'))) }
+        else { $z.Add((Sicherheits-Zeile 'Secure Boot' 'Gelb' (T 'aus'))) }
+    } catch { $z.Add((Sicherheits-Zeile 'Secure Boot' 'Gelb' (T 'nicht abfragbar (Legacy-BIOS/CSM oder nicht unterstützt)'))) }
+
+    try {
+        $t = Get-Tpm -ErrorAction Stop
+        if ($t.TpmPresent -and $t.TpmReady) { $z.Add((Sicherheits-Zeile 'TPM' 'Gruen' (T 'vorhanden und bereit'))) }
+        elseif ($t.TpmPresent) { $z.Add((Sicherheits-Zeile 'TPM' 'Gelb' (T 'vorhanden, aber nicht bereit'))) }
+        else { $z.Add((Sicherheits-Zeile 'TPM' 'Gelb' (T 'nicht vorhanden oder im BIOS aus'))) }
+    } catch { $z.Add((Sicherheits-Zeile 'TPM' 'Grau' (T 'nicht abfragbar'))) }
+
+    $smb = T 'SMB1-Protokoll'
+    try {
+        if ((Get-SmbServerConfiguration -ErrorAction Stop).EnableSMB1Protocol) { $z.Add((Sicherheits-Zeile $smb 'Rot' (T 'an (veraltet und unsicher)'))) }
+        else { $z.Add((Sicherheits-Zeile $smb 'Gruen' (T 'aus'))) }
+    } catch { $z.Add((Sicherheits-Zeile $smb 'Grau' (T 'nicht abfragbar'))) }
+
+    return $z.ToArray()
+}
+
+function Modul-Sicherheit {
+    $farben = @{ Gruen = 'Green'; Gelb = 'Yellow'; Rot = 'Red'; Grau = 'DarkGray' }
+    $zeilen = @(Hole-Sicherheit)
+    foreach ($z in $zeilen) {
+        Write-Host ('  {0,-12} {1,-26} {2}' -f "[$(Ampel-Wort $z.Ampel)]", $z.Bereich, $z.Detail) -ForegroundColor $farben[$z.Ampel]
+        if ($z.Ampel -eq 'Rot') { $script:Hinweise++ }
+    }
+    $rot = @($zeilen | Where-Object { $_.Ampel -eq 'Rot' }).Count
+    if ($rot -eq 0) { Gut (T 'Keine roten Punkte.') }
+    else { Info ((T '{0} rote Punkte. Einstellungen unter Windows-Sicherheit bzw. Systemsteuerung prüfen.') -f $rot) }
+}
+
+# Windows Update reparieren: Dienste stoppen, Update-Cache umbenennen, Dienste wieder starten (nur interaktiv)
+function Modul-WUReparatur {
+    $dienste = @('wuauserv', 'bits', 'cryptsvc', 'msiserver')
+    $sd = Join-Path $env:WINDIR 'SoftwareDistribution'
+    $cr = Join-Path $env:WINDIR 'System32\catroot2'
+    Tabelle @(Get-Service -Name $dienste -ErrorAction SilentlyContinue) @('Name', 'DisplayName', 'Status')
+    foreach ($o in $sd, $cr) { if (Test-Path -LiteralPath $o) { Info ((T '{0}: {1:N0} MB') -f $o, ((Ordner-Groesse $o) / 1MB)) } }
+    Info (T 'Hilft, wenn Windows-Updates hängen oder immer wieder fehlschlagen. Installierte Updates bleiben erhalten; der Update-Verlauf in den Einstellungen ist danach leer.')
+    if ($NurAnzeigen) { Info (T 'Übersprungen (Nur anzeigen).'); return }
+    if (-not (JaNein (T 'Windows Update jetzt zurücksetzen?'))) { Info (T 'Nicht zurückgesetzt.'); return }
+
+    $liefen = @(Get-Service -Name $dienste -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name })
+    foreach ($d in $dienste) {
+        try { Stop-Service -Name $d -Force -ErrorAction Stop } catch { Hinweis ((T 'Dienst {0} ließ sich nicht stoppen: {1}') -f $d, $_.Exception.Message) }
+    }
+    foreach ($o in $sd, $cr) {
+        if (-not (Test-Path -LiteralPath $o)) { continue }
+        $alt = "$o.old"
+        try {
+            if (Test-Path -LiteralPath $alt) { Remove-Item -LiteralPath $alt -Recurse -Force -ErrorAction Stop }   # Rest vom letzten Mal
+            Rename-Item -LiteralPath $o -NewName (Split-Path $alt -Leaf) -ErrorAction Stop
+            Gut ((T '{0} umbenannt in {1}') -f $o, $alt)
+        } catch { Hinweis ((T '{0} nicht umbenannt (evtl. ist ein Dienst wieder angelaufen): {1}') -f $o, $_.Exception.Message) }
+    }
+    foreach ($d in (@('cryptsvc', 'bits', 'wuauserv') + $liefen | Select-Object -Unique)) {
+        try { Start-Service -Name $d -ErrorAction Stop } catch { Hinweis ((T 'Dienst {0} ließ sich nicht starten: {1}') -f $d, $_.Exception.Message) }
+    }
+    $script:NeustartEmpfohlen = $true
+    Gut (T 'Windows Update zurückgesetzt. Nach dem Neustart erneut nach Updates suchen (Modul "Windows-Updates").')
+    Info (T 'Die .old-Ordner werden beim nächsten Zurücksetzen gelöscht und können auch von Hand gelöscht werden.')
+}
+
+# Browser-Cache leeren (Edge, Chrome, Brave, Firefox) für den angemeldeten Benutzer. Lesezeichen, Passwörter usw. bleiben.
+function Modul-Browser {
+    $lokal = $env:LOCALAPPDATA
+    $wurzel = [IO.Path]::GetPathRoot($lokal)
+    if ($wurzel -and (Ist-Ausgeschlossen $wurzel.Substring(0, 1))) { Info ((T '{0} liegt auf einem ausgenommenen Laufwerk, übersprungen.') -f $lokal); return }
+    $browser = @(
+        @{ Name = 'Microsoft Edge';  Prozess = 'msedge';  Basis = (Join-Path $lokal 'Microsoft\Edge\User Data');            Art = 'Chromium' },
+        @{ Name = 'Google Chrome';   Prozess = 'chrome';  Basis = (Join-Path $lokal 'Google\Chrome\User Data');             Art = 'Chromium' },
+        @{ Name = 'Brave';           Prozess = 'brave';   Basis = (Join-Path $lokal 'BraveSoftware\Brave-Browser\User Data'); Art = 'Chromium' },
+        @{ Name = 'Mozilla Firefox'; Prozess = 'firefox'; Basis = (Join-Path $lokal 'Mozilla\Firefox\Profiles');            Art = 'Firefox' }
+    )
+    $gesamt = [long]0; $gefunden = 0
+    foreach ($b in $browser) {
+        if (-not (Test-Path -LiteralPath $b.Basis)) { continue }
+        $ordner = @(Get-ChildItem -LiteralPath $b.Basis -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $profil = $_.FullName
+            if ($b.Art -eq 'Firefox') { $unter = @('cache2') }
+            elseif ($_.Name -eq 'Default' -or $_.Name -like 'Profile *') { $unter = @('Cache', 'Code Cache', 'GPUCache') }
+            else { $unter = @() }
+            foreach ($u in $unter) { $p = Join-Path $profil $u; if (Test-Path -LiteralPath $p) { $p } }
+        })
+        if ($ordner.Count -eq 0) { continue }
+        $gefunden++
+        $vorher = [long]0; foreach ($o in $ordner) { $vorher += Ordner-Groesse $o }
+        if ($NurAnzeigen) { Info ((T '{0}: {1:N1} MB Cache würden gelöscht.') -f $b.Name, ($vorher / 1MB)); $gesamt += $vorher; continue }
+        if (Get-Process -Name $b.Prozess -ErrorAction SilentlyContinue) {
+            if (-not (JaNein ((T '{0} läuft noch (evtl. nur im Hintergrund). Jetzt beenden? Offene Tabs kommen beim nächsten Start meist wieder.') -f $b.Name))) {
+                Info ((T '{0}: übersprungen, weil er läuft.') -f $b.Name)
+                continue
+            }
+            Get-Process -Name $b.Prozess -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+        }
+        foreach ($o in $ordner) { Get-ChildItem -LiteralPath $o -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+        $nachher = [long]0; foreach ($o in $ordner) { $nachher += Ordner-Groesse $o }
+        $gesamt += ($vorher - $nachher)
+        Gut ((T '{0}: {1:N1} MB Cache gelöscht.') -f $b.Name, (($vorher - $nachher) / 1MB))
+    }
+    if ($gefunden -eq 0) { Info (T 'Kein Cache von Edge, Chrome, Brave oder Firefox gefunden.'); return }
+    if ($NurAnzeigen) { Info ((T 'Zusammen: {0:N1} MB (Nur anzeigen, nichts gelöscht).') -f ($gesamt / 1MB)) }
+    else { Gut ((T 'Zusammen: {0:N1} MB frei.') -f ($gesamt / 1MB)) }
+    Info (T 'Gelöscht wird nur der Cache: Lesezeichen, Passwörter, Verlauf und Anmeldungen bleiben.')
+}
+
+# Support-Paket: alles Wichtige für eine Fehlersuche in einer ZIP-Datei im Berichtsordner
+function Kopiere-Offen($quelle, $ziel) {   # liest auch Dateien, die gerade geschrieben werden (z. B. das laufende Protokoll)
+    $ein = [IO.File]::Open($quelle, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try { $aus = [IO.File]::Create($ziel); try { $ein.CopyTo($aus) } finally { $aus.Dispose() } } finally { $ein.Dispose() }
+}
+function Modul-Supportpaket {
+    $ordner = Berichtsordner
+    $tmp = Join-Path $env:TEMP ('PCM-Support_{0:yyyyMMdd_HHmmss}' -f (Get-Date))
+    try {
+        New-Item -ItemType Directory -Path $tmp -Force -ErrorAction Stop | Out-Null
+        New-Item -ItemType Directory -Path $ordner -Force -ErrorAction Stop | Out-Null
+        Info (T 'Daten werden gesammelt (dauert etwa eine Minute) ...')
+        foreach ($l in @(Get-ChildItem $logOrdner -Filter 'Wartung_*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 5)) {
+            try { Kopiere-Offen $l.FullName (Join-Path $tmp $l.Name) } catch { Info ((T '{0} nicht kopiert: {1}') -f $l.Name, $_.Exception.Message) }
+        }
+        foreach ($f in $cfgDatei, $verlaufDatei) { if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination $tmp -ErrorAction SilentlyContinue } }
+        try { $basis = Schreibe-Bericht (Hole-Status ''); Copy-Item -LiteralPath "$basis.html", "$basis.json" -Destination $tmp -ErrorAction Stop }
+        catch { Info ((T 'Statusbericht fehlt im Paket: {0}') -f $_.Exception.Message) }
+        & systeminfo.exe /fo list 2>$null | Set-Content (Join-Path $tmp 'systeminfo.txt') -Encoding UTF8
+        & ipconfig.exe /all 2>$null | Set-Content (Join-Path $tmp 'ipconfig.txt') -Encoding UTF8
+        & pnputil.exe /enum-drivers 2>$null | Set-Content (Join-Path $tmp 'treiber.txt') -Encoding UTF8
+        $schluessel = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        Get-ItemProperty $schluessel -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName } |
+            Select-Object DisplayName, DisplayVersion, Publisher, InstallDate | Sort-Object DisplayName -Unique |
+            Export-Csv (Join-Path $tmp 'programme.csv') -NoTypeInformation -Encoding UTF8
+        Get-WinEvent -FilterHashtable @{ LogName = 'System', 'Application'; Level = 1, 2; StartTime = (Get-Date).AddDays(-7) } -MaxEvents 300 -ErrorAction SilentlyContinue |
+            Select-Object TimeCreated, LogName, ProviderName, Id, LevelDisplayName, Message |
+            Export-Csv (Join-Path $tmp 'fehlerereignisse.csv') -NoTypeInformation -Encoding UTF8
+        Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 } |
+            Select-Object Name, DeviceID, ConfigManagerErrorCode |
+            Export-Csv (Join-Path $tmp 'geraete-mit-problemen.csv') -NoTypeInformation -Encoding UTF8
+        $zip = Join-Path $ordner ('Support_{0}_{1:yyyy-MM-dd_HHmm}.zip' -f $env:COMPUTERNAME, (Get-Date))
+        Compress-Archive -Path (Join-Path $tmp '*') -DestinationPath $zip -Force -ErrorAction Stop
+        Gut ((T 'Support-Paket gespeichert: {0}') -f $zip)
+        Info (T 'Enthält Computername, Benutzername, Programmliste und Netzwerkdaten. Nur an Personen weitergeben, denen du vertraust.')
+    } catch { Hinweis ((T 'Support-Paket nicht erstellt: {0}') -f $_.Exception.Message) }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Größte Ordner auf dem Systemlaufwerk (nur Anzeige). Verknüpfungen/Junctions werden nicht verfolgt.
+function Ordner-GroesseSchnell([string]$pfad) {
+    $summe = [long]0
+    $stapel = New-Object System.Collections.Generic.Stack[string]
+    $stapel.Push($pfad)
+    while ($stapel.Count -gt 0) {
+        $d = New-Object IO.DirectoryInfo ($stapel.Pop())
+        try { foreach ($f in $d.EnumerateFiles()) { $summe += $f.Length } } catch { }
+        try {
+            foreach ($u in $d.EnumerateDirectories()) {
+                if (-not ($u.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $stapel.Push($u.FullName) }
+            }
+        } catch { }
+    }
+    return $summe
+}
+function Modul-GrosseOrdner {
+    $lw = $env:SystemDrive
+    Info ((T 'Ordnergrößen auf {0} werden gemessen (kann einige Minuten dauern) ...') -f $lw)
+    $ebene1 = New-Object System.Collections.Generic.List[object]
+    $ebene2 = New-Object System.Collections.Generic.List[object]
+    foreach ($o in @(Get-ChildItem -LiteralPath "$lw\" -Force -ErrorAction SilentlyContinue)) {
+        if ($o.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+        if (-not $o.PSIsContainer) {   # z. B. pagefile.sys, hiberfil.sys
+            if ($o.Length -ge 100MB) { $ebene1.Add([pscustomobject]@{ Ordner = $o.FullName; GB = [math]::Round($o.Length / 1GB, 2) }) }
+            continue
+        }
+        $summe = [long]0
+        try { foreach ($f in $o.EnumerateFiles()) { $summe += $f.Length } } catch { }
+        foreach ($u in @(Get-ChildItem -LiteralPath $o.FullName -Directory -Force -ErrorAction SilentlyContinue)) {
+            if ($u.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            $g = Ordner-GroesseSchnell $u.FullName
+            $summe += $g
+            $ebene2.Add([pscustomobject]@{ Ordner = $u.FullName; GB = [math]::Round($g / 1GB, 2) })
+        }
+        $ebene1.Add([pscustomobject]@{ Ordner = $o.FullName; GB = [math]::Round($summe / 1GB, 2) })
+    }
+    $spalten = @(@{ n = (T 'Ordner'); e = { $_.Ordner } }, @{ n = 'GB'; e = { $_.GB } })
+    Unter ((T 'Größte Einträge auf {0}\') -f $lw)
+    Tabelle @($ebene1 | Sort-Object GB -Descending | Select-Object -First 10) $spalten
+    Unter (T 'Größte Unterordner')
+    Tabelle @($ebene2 | Sort-Object GB -Descending | Select-Object -First 15) $spalten
+    Info (T 'Nur Anzeige, hier wird nichts gelöscht. Ordner ohne Zugriffsrechte fehlen, die Werte können daher etwas zu klein sein.')
+    Info (T 'C:\Windows\WinSxS wirkt größer, als es ist (viele Dateien sind nur verlinkt). Aufräumen dort nur über das Modul "Aufräumen".')
+}
+
+# Autostart bewerten: fehlende Dateien und Signaturen prüfen
+function Pfad-AusBefehl([string]$befehl, [string]$ort) {
+    $b = [Environment]::ExpandEnvironmentVariables("$befehl".Trim())
+    if (-not $b) { return $null }
+    if ($ort -match 'Startup$' -and $b -notmatch '\\') {   # Eintrag im Autostart-Ordner: Befehl ist nur der Dateiname
+        $ordner = if ($ort -match '^Common') { [Environment]::GetFolderPath('CommonStartup') } else { [Environment]::GetFolderPath('Startup') }
+        $b = Join-Path $ordner $b
+    }
+    if ($b -match '^"([^"]+)"') { $p = $Matches[1] }
+    elseif ($b -match '^(.+?\.(exe|com|bat|cmd|vbs|js|ps1|lnk|scr))(\s|,|$)') { $p = $Matches[1] }
+    else { $p = ($b -split '\s+')[0] }
+    if ($p -like '*.lnk' -and (Test-Path -LiteralPath $p)) {
+        try { $ziel = (New-Object -ComObject WScript.Shell).CreateShortcut($p).TargetPath; if ($ziel) { $p = $ziel } } catch { }
+    }
+    if ($p -notmatch '\\') {   # nur ein Programmname, z. B. rundll32.exe: im Suchpfad nachsehen
+        $c = Get-Command $p -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($c) { $p = $c.Source }
+    }
+    return $p
+}
+function Modul-Autostart {
+    $eintraege = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
+    if ($eintraege.Count -eq 0) { Info (T 'Keine Autostart-Einträge gefunden.'); return }
+    $txt = @{ Fehlt = T 'Datei fehlt'; Ohne = T 'nicht signiert'; Gut = T 'signiert'; Kaputt = T 'Signatur ungültig'; Unklar = T 'unbekannt' }
+    $zeilen = foreach ($e in $eintraege) {
+        $pfad = Pfad-AusBefehl $e.Command $e.Location
+        $ampel = 'Grau'; $status = $txt.Unklar; $von = ''
+        if ($pfad -and -not (Test-Path -LiteralPath $pfad)) { $ampel = 'Rot'; $status = $txt.Fehlt }
+        elseif ($pfad) {
+            $sig = $null
+            try { $sig = Get-AuthenticodeSignature -LiteralPath $pfad -ErrorAction Stop } catch { }
+            switch ("$($sig.Status)") {
+                'Valid'     { $ampel = 'Gruen'; $status = $txt.Gut; if ("$($sig.SignerCertificate.Subject)" -match 'CN="?([^",]+)') { $von = $Matches[1] } }
+                'NotSigned' { $ampel = 'Gelb'; $status = $txt.Ohne }
+                ''          { }
+                default     { $ampel = 'Rot'; $status = "$($txt.Kaputt) ($($sig.Status))" }
+            }
+        }
+        [pscustomobject]@{ Name = $e.Name; Ort = $e.Location; Status = $status; Herausgeber = $von; Datei = $pfad; Ampel = $ampel }
+    }
+    $zeilen = @($zeilen | Sort-Object @{ e = { @{ Rot = 0; Gelb = 1; Grau = 2; Gruen = 3 }[$_.Ampel] } }, Name)
+    Tabelle $zeilen @(
+        @{ n = (T 'Name'); e = { $_.Name } }, @{ n = (T 'Status'); e = { $_.Status } },
+        @{ n = (T 'Herausgeber'); e = { $_.Herausgeber } }, @{ n = (T 'Datei'); e = { $_.Datei } })
+    $rot = @($zeilen | Where-Object { $_.Ampel -eq 'Rot' })
+    $gelb = @($zeilen | Where-Object { $_.Ampel -eq 'Gelb' })
+    foreach ($r in $rot) { Hinweis ((T 'Autostart "{0}": {1}. Eintrag im Task-Manager (Reiter Autostart) prüfen bzw. deaktivieren.') -f $r.Name, $r.Status) }
+    if ($gelb.Count -gt 0) { Info ((T '{0} Einträge ohne digitale Signatur. Das ist nicht automatisch schlimm, aber unbekannte Einträge lieber prüfen.') -f $gelb.Count) }
+    if ($rot.Count -eq 0) { Gut (T 'Keine fehlenden Dateien oder ungültigen Signaturen.') }
+    Info (T 'Nur Anzeige, hier wird nichts geändert.')
+}
+
+# Akku-Bericht (nur Geräte mit Akku)
+function Modul-Akku {
+    if (@(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count -eq 0) { Info (T 'Kein Akku gefunden (z. B. Desktop-PC), nichts zu tun.'); return }
+    try {
+        $design = @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryStaticData -ErrorAction Stop)
+        $voll = @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryFullChargedCapacity -ErrorAction Stop)
+        for ($i = 0; $i -lt [math]::Min($design.Count, $voll.Count); $i++) {
+            $d = [double]$design[$i].DesignedCapacity; $f = [double]$voll[$i].FullChargedCapacity
+            if ($d -le 0) { Info (T 'Nennkapazität wird vom Gerät nicht gemeldet.'); continue }
+            $proz = [math]::Round(100 * $f / $d)
+            Info ((T 'Akku {0}: Nennkapazität {1:N0} mWh, voll geladen jetzt {2:N0} mWh = {3} %') -f ($i + 1), $d, $f, $proz)
+            if ($proz -lt 60) { Hinweis (T 'Der Akku hat deutlich nachgelassen (unter 60 %). Ein Austausch lohnt sich wahrscheinlich.') }
+            elseif ($proz -lt 80) { Info (T 'Der Akku hat etwas nachgelassen (unter 80 %). Nach einigen Jahren ist das normal.') }
+            else { Gut (T 'Die Akku-Kapazität ist gut.') }
+        }
+    } catch { Info ((T 'Kapazität nicht direkt lesbar: {0}') -f $_.Exception.Message) }
+    try {
+        foreach ($c in @(Get-CimInstance -Namespace 'root\wmi' -ClassName BatteryCycleCount -ErrorAction Stop)) {
+            if ($c.CycleCount -gt 0) { Info ((T 'Ladezyklen: {0}') -f $c.CycleCount) }
+        }
+    } catch { }
+    try {
+        $ordner = Berichtsordner
+        New-Item -ItemType Directory -Path $ordner -Force -ErrorAction Stop | Out-Null
+        $datei = Join-Path $ordner ('Akku_{0}_{1:yyyy-MM-dd}.html' -f $env:COMPUTERNAME, (Get-Date))
+        & powercfg.exe /batteryreport /output "$datei" | Out-Null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $datei)) { Gut ((T 'Ausführlicher Akku-Bericht von Windows: {0}') -f $datei) }
+        else { Hinweis ((T 'powercfg /batteryreport meldet Code {0}.') -f $LASTEXITCODE) }
+    } catch { Hinweis ((T 'Akku-Bericht nicht gespeichert: {0}') -f $_.Exception.Message) }
+}
+
+# Speichertest: Windows-Speicherdiagnose (mdsched.exe) starten, nur interaktiv
+function Modul-Speichertest {
+    $erg = Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-MemoryDiagnostics-Results' } -MaxEvents 1 -ErrorAction SilentlyContinue
+    if ($erg) { Info ((T 'Letztes Ergebnis ({0:dd.MM.yyyy HH:mm}): {1}') -f $erg.TimeCreated, (("$($erg.Message)" -split "`r?`n")[0])) }
+    else { Info (T 'Bisher kein Ergebnis eines Windows-Speichertests gefunden.') }
+    Info (T 'Der Test läuft beim Neustart vor Windows (etwa 10 bis 30 Minuten). Danach startet Windows normal und zeigt das Ergebnis nach der Anmeldung.')
+    if ($NurAnzeigen) { Info (T 'Übersprungen (Nur anzeigen).'); return }
+    if (-not (JaNein (T 'Windows-Speicherdiagnose jetzt öffnen?'))) { Info (T 'Nicht gestartet.'); return }
+    Warne-BitLocker
+    try {
+        Start-Process -FilePath (Join-Path $env:WINDIR 'System32\mdsched.exe') -ErrorAction Stop
+        Gut (T 'Speicherdiagnose geöffnet. Im Fenster wählen: sofort neu starten und testen, oder beim nächsten Start testen.')
+    } catch { Hinweis ((T 'Speicherdiagnose nicht startbar: {0}') -f $_.Exception.Message) }
+}
+
+# Verlauf: freier Platz und Hinweise je Lauf (Dokumente\Wartung-Logs\verlauf.json, max. 50 Einträge)
+function Lade-Verlauf {
+    try { $j = Get-Content -LiteralPath $verlaufDatei -Raw -ErrorAction Stop | ConvertFrom-Json } catch { return }
+    foreach ($e in $j) { $e }
+}
+function Neuer-Verlaufseintrag($module, $hinweise, $fehler) {
+    $lw = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | ForEach-Object {
+        [pscustomobject]@{ Laufwerk = $_.DeviceID; FreiGB = [math]::Round($_.FreeSpace / 1GB, 1) } })
+    [pscustomobject]@{ Zeit = (Get-Date).ToString('yyyy-MM-dd HH:mm'); Computer = $env:COMPUTERNAME; Module = $module; Hinweise = $hinweise; Fehler = $fehler; Laufwerke = $lw }
+}
+function Speichere-Verlauf($eintrag) {
+    $alle = @(@(Lade-Verlauf) + @($eintrag) | Select-Object -Last 50)
+    try { ConvertTo-Json -InputObject $alle -Depth 4 | Set-Content -LiteralPath $verlaufDatei -Encoding UTF8 -ErrorAction Stop }
+    catch { Hinweis ((T 'Verlauf nicht gespeichert: {0}') -f $_.Exception.Message) }
+}
+function Zeige-Vergleich {
+    $j = $script:VerlaufJetzt; $v = $script:VerlaufVorher
+    if (-not $j) { return }
+    if (-not $v) { Info (T 'Verlauf: erster gespeicherter Lauf. Ab dem nächsten Lauf gibt es hier einen Vergleich.'); return }
+    Info ((T 'Vergleich mit dem letzten Lauf ({0}):') -f $v.Zeit)
+    foreach ($l in @($j.Laufwerke)) {
+        $alt = @($v.Laufwerke) | Where-Object { $_.Laufwerk -eq $l.Laufwerk } | Select-Object -First 1
+        if ($alt) { Info ((T '  {0} frei: {1} GB (vorher {2} GB, Änderung {3:+0.0;-0.0;0.0} GB)') -f $l.Laufwerk, $l.FreiGB, $alt.FreiGB, ([double]$l.FreiGB - [double]$alt.FreiGB)) }
+        else { Info ((T '  {0} frei: {1} GB (neu)') -f $l.Laufwerk, $l.FreiGB) }
+    }
+    if ("$($v.Module)" -eq "$($j.Module)") { Info ((T '  Hinweise: {0} (vorher {1}, gleiche Module)') -f $j.Hinweise, $v.Hinweise) }
 }
 
 # ---------------------------------------------------------------
@@ -1589,6 +2123,12 @@ function Starte-Auswahl($ids) {
         if ($status -eq 'OK' -and $anz -gt 0) { $status = 'Hinweise' }
         $script:Ergebnis += [pscustomobject]@{ Id = $m.Id; Modul = (T $m.Name); Status = $status; Hinweise = $anz; Dauer = $uhr.Elapsed.ToString('hh\:mm\:ss') }
     }
+    $script:VerlaufVorher = $null; $script:VerlaufJetzt = $null
+    if ($auswahl.Count -gt 0) {
+        $script:VerlaufVorher = @(Lade-Verlauf | Where-Object { $_.Computer -eq $env:COMPUTERNAME }) | Select-Object -Last 1
+        $script:VerlaufJetzt = Neuer-Verlaufseintrag (@($auswahl.Id) -join ',') ([int]($script:Ergebnis | Measure-Object Hinweise -Sum).Sum) @($script:Ergebnis | Where-Object { $_.Status -eq 'Fehler' }).Count
+        if (-not $NurAnzeigen) { Speichere-Verlauf $script:VerlaufJetzt }
+    }
     if (-not $NurAnzeigen -and $auswahl.Count -gt 0) {
         $script:Cfg.Letzter = (Get-Date).ToString('yyyy-MM-dd HH:mm')
         $script:Cfg.Module = @($ids) -join ','
@@ -1609,6 +2149,7 @@ function Zeige-Zusammenfassung {
         if ($GeisterEntfernen) { Info ((T 'Geister-Einträge entfernt:         {0}') -f $script:Zaehler.Geister) }
     }
     if ($script:Ergebnis | Where-Object { $_.Status -eq 'Fehler' }) { Hinweis (T 'Mindestens ein Modul ist fehlgeschlagen (Details im Protokoll).') }
+    Zeige-Vergleich
     if ($logDatei) { Info ((T 'Protokoll: {0}') -f $logDatei) }
 
     $neustartNoetig = $script:NeustartEmpfohlen -or
