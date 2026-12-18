@@ -44,7 +44,7 @@ import time
 import urllib.request
 import zipfile
 
-VERSION = '2026-12-17.5'   # date.number; the self-update compares it with the version on GitHub
+VERSION = '2026-12-18.1'   # date.number; the self-update compares it with the version on GitHub
 REPO_RAW = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 LANG = 'en'
 
@@ -1483,15 +1483,23 @@ def remote_query(hosts):
 
 def mod_drivers():
     sub(t('Geräte ohne Treiber', 'Devices without a driver'))
-    if not which('lspci'):
+    rc, o = run(['lspci', '-k'], errors=False) if which('lspci') else (127, '')
+    if rc == 127:
         info(t('lspci fehlt (Paket "pciutils").', 'lspci missing (package "pciutils").'))
     wichtig = re.compile(r'VGA|3D controller|Display|Network|Ethernet|Wireless|Audio|USB controller|SATA|Non-Volatile|NVMe|Bluetooth', re.I)
-    pci = pci_devices()
-    ohne = [d for d, drv in pci if not drv and wichtig.search(d)]
-    gpus = [(d.split(': ', 1)[-1], drv) for d, drv in pci if re.search(r'VGA|3D controller|Display controller', d)]
+    ohne, gpus = [], []
+    for block in re.split(r'\n(?=\S)', o):
+        if not block.strip():
+            continue
+        first = block.splitlines()[0]
+        m = re.search(r'Kernel driver in use:\s*(\S+)', block)
+        if re.search(r'VGA|3D controller|Display controller', first):
+            gpus.append((first.split(': ', 1)[-1], m.group(1) if m else None))
+        if wichtig.search(first) and not m:
+            ohne.append(first.split(' ', 1)[-1])
     for d in ohne:
         note(t('Kein Treiber geladen: {0}', 'No driver loaded: {0}').format(d))
-    if pci and not ohne:
+    if rc == 0 and not ohne:
         ok(t('Alle wichtigen Geräte haben einen Treiber.', 'All important devices have a driver.'))
     for name, drv in gpus:
         info(t('Grafik: {0} - Treiber: {1}', 'Graphics: {0} - driver: {1}').format(name, drv or '-'))
@@ -1505,7 +1513,11 @@ def mod_drivers():
                    'The free nouveau driver is active. For games and full performance install the distribution\'s NVIDIA driver.'))
 
     sub(t('Fehlende Firmware', 'Missing firmware'))
-    k, fw = missing_firmware()
+    if which('journalctl') and systemd_running():
+        rc, k = run(['journalctl', '-k', '-b', '--no-pager', '-q', '-o', 'cat'], timeout=60)
+    else:
+        rc, k = run(['dmesg'], timeout=60)
+    fw = sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
     for f in fw:
         note(t('Firmware fehlt: {0}', 'Firmware missing: {0}').format(f))
     if fw and is_steamos():
@@ -1678,15 +1690,6 @@ def dkms_entries():
     return res
 
 
-def missing_firmware():
-    """(Kernel-Meldungen dieses Starts, [fehlende Firmware-Dateien])."""
-    if which('journalctl') and systemd_running():
-        k = run(['journalctl', '-k', '-b', '--no-pager', '-q', '-o', 'cat'], timeout=60)[1]
-    else:
-        k = run(['dmesg'], timeout=60)[1]
-    return k, sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
-
-
 def pci_devices():
     """[(Beschreibung, Treiber oder None)] aus lspci -k."""
     rc, o = run(['lspci', '-k'], errors=False) if which('lspci') else (127, '')
@@ -1731,7 +1734,11 @@ def mod_driver_inventory():
              t('Kernel: {0}', 'Kernel: {0}').format(platform.release())]
     pci = pci_devices()
     usb = usb_without_driver()
-    fw = missing_firmware()[1]
+    if which('journalctl') and systemd_running():
+        rc, k = run(['journalctl', '-k', '-b', '--no-pager', '-q', '-o', 'cat'], timeout=60)
+    else:
+        rc, k = run(['dmesg'], timeout=60)
+    fw = sorted(set(re.findall(r'Direct firmware load for (\S+) failed', k) + re.findall(r'firmware: failed to load (\S+)', k)))
     mods = module_dir_report(pm) if pm not in ('steamos', 'ostree', 'nix') else []
     dk = dkms_entries()
     oot = out_of_tree_modules()
