@@ -319,7 +319,7 @@ $enPaare = @(
     'Windows-Abbild und Systemdateien prüfen', 'Check Windows image and system files'
     'Health/SMART, Belegung, chkdsk, TRIM', 'Health/SMART, usage, chkdsk, TRIM'
     'Netzwerk', 'Network'
-    'DNS leeren, Test, optional Reset', 'Flush DNS, test, optional reset'
+    'DNS leeren, Test, Brücken-Prüfung, optional Reset', 'Flush DNS, test, bridge check, optional reset'
     'Systembericht', 'System report'
     'Uptime, RAM, Autostart, Fehler, Abstürze', 'Uptime, RAM, autostart, errors, crashes'
     'Hardware-Inventar', 'Hardware inventory'
@@ -1118,7 +1118,7 @@ $script:Registry = @(
     @('Integritaet',   'Systemdateien (DISM/SFC)', 'Windows-Abbild und Systemdateien prüfen',      $false),
     @('Laufwerke',     'Laufwerke',                'Health/SMART, Belegung, chkdsk, TRIM',         $false),
     @('GrosseOrdner',  'Größte Ordner',            'Was belegt das Systemlaufwerk? (nur Anzeige)', $false),
-    @('Netzwerk',      'Netzwerk',                 'DNS leeren, Test, optional Reset',             $false),
+    @('Netzwerk',      'Netzwerk',                 'DNS leeren, Test, Brücken-Prüfung, optional Reset', $false),
     @('Bericht',       'Systembericht',            'Uptime, RAM, Autostart, Fehler, Abstürze',     $false),
     @('Autostart',     'Autostart prüfen',         'Fehlende Dateien und Signaturen',              $false),
     @('Inventar',      'Hardware-Inventar',        'Board, BIOS, CPU, RAM-Riegel, GPU, TPM',       $false),
