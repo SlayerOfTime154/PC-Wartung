@@ -473,6 +473,12 @@ Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht u
 
 ## Änderungen
 
+**2026-12-31 (Version 2026-12-31.1: Korrekturen nach dem ersten Lauf auf echtem Windows)**
+- Windows, Treiber-Sicherung: Ein abgebrochener Export oder ein abgebrochenes Packen hinterlässt nur noch Dateien mit „_unfertig“ im Namen. ZIP-Sicherungen zählen nur, wenn sie sich öffnen lassen und .inf-Dateien enthalten. Unfertige oder beschädigte Sicherungen werden von der Archiv-Pflege entfernt und verdrängen keine guten mehr.
+- Windows, Treiber aufräumen: Pakete, die Windows wegen Geister-Einträgen abgelehnt hat, werden nach dem Entfernen der Geister noch einmal versucht.
+- Windows: Tabelle der alten Treiber zeigt jedes Paket nur einmal (mit Anzahl der Geräte) und das Datum als JJJJ-MM-TT.
+- Windows: Autostart-Einträge erscheinen nicht mehr doppelt; Laufwerke zeigen fehlende Werte als „-“ statt leer oder 0 °C; Aufräumen meldet „weniger“ statt „-x MB mehr“; Kopfzeile ohne doppelten Doppelpunkt.
+
 **2026-12-18 (Version 2026-12-18.1)**
 - Kürzung aus Version 2026-12-17.5 zurückgenommen: Win11Debloat ist wieder in `Wartung.ps1` eingebettet und funktioniert ohne Internet. Inhaltlich gleich wie 2026-12-17.4; die neue Nummer sorgt dafür, dass auch Version .5 per `U` zurück aktualisieren kann.
 

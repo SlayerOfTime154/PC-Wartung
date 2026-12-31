@@ -86,7 +86,7 @@ param(
 if ($WhatIfPreference) { $NurAnzeigen = [switch]$true; $WhatIfPreference = $false }
 
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2026-12-18.1'
+$script:Version = '2026-12-31.1'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -378,6 +378,11 @@ $enPaare = @(
     'Papierkorb auf {0}: geleert.', 'Recycle bin on {0}: emptied.'
     'Papierkorb auf {0}: nicht geleert (evtl. schon leer).', 'Recycle bin on {0}: not emptied (maybe already empty).'
     'Freier Platz auf {0}: insgesamt {1} MB mehr.', 'Free space on {0}: {1} MB more in total.'
+    'Freier Platz auf {0}: {1} MB weniger als vorher (Windows legt in der Zwischenzeit z. B. Updates ab).', 'Free space on {0}: {1} MB less than before (Windows stores e.g. updates in the meantime).'
+    '{0} benutzte Treiberpakete sind älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):', '{0} driver packages in use are older than 3 years (often fine, e.g. for chipset drivers):'
+    'Anzahl', 'Count'
+    'Archiv-Pflege: {0} unfertige oder beschädigte Treiber-Sicherung(en) entfernt (z. B. nach einem Abbruch).', 'Archive cleanup: removed {0} unfinished or damaged driver backup(s) (e.g. after an interruption).'
+    'Neuer Versuch für {0} abgelehnte Pakete, nachdem die Geister-Einträge entfernt sind:', 'Trying {0} refused packages again now that the ghost entries are removed:'
     'Vollständige Reparatur (DISM RestoreHealth + SFC) übersprungen (Nur anzeigen).', 'Full repair (DISM RestoreHealth + SFC) skipped (show only).'
     'DISM: Windows-Abbild reparieren', 'DISM: repairing the Windows image'
     'DISM abgeschlossen.', 'DISM finished.'
@@ -862,9 +867,17 @@ $script:AktSprache = Ermittle-Sprache $script:Cfg.Sprache
 Aktualisiere-Ausnahmen
 
 # Gültige Treiber-Sicherung = ZIP mit Inhalt oder Ordner mit mindestens einer .inf-Datei
+# Unfertige Sicherungen (Abbruch beim Export oder Packen) tragen "_unfertig" im Namen und zählen nie.
+# Eine ZIP zählt nur, wenn sie sich öffnen lässt und .inf-Dateien enthält (abgebrochene ZIPs lassen sich nicht öffnen).
 function Ist-GueltigeSicherung($b) {
+    if ($b.Name -like '*_unfertig*') { return $false }
     if ($b.PSIsContainer) { return [bool](Get-ChildItem -LiteralPath $b.FullName -Recurse -File -Filter '*.inf' -ErrorAction SilentlyContinue | Select-Object -First 1) }
-    return ($b.Extension -eq '.zip' -and $b.Length -gt 0)
+    if ($b.Extension -ne '.zip' -or $b.Length -le 0) { return $false }
+    try {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $z = [IO.Compression.ZipFile]::OpenRead($b.FullName)
+        try { return [bool]($z.Entries | Where-Object { $_.Name -like '*.inf' } | Select-Object -First 1) } finally { $z.Dispose() }
+    } catch { return $false }
 }
 function Ordner-Groesse($pfad) {
     try { return [long](Get-ChildItem -LiteralPath $pfad -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum } catch { return [long]0 }
@@ -872,7 +885,7 @@ function Ordner-Groesse($pfad) {
 # Löscht alte Logs und alte Treiber-Sicherungen nach den Aufbewahrungs-Einstellungen.
 # Logs: mindestens die 3 neuesten bleiben. Sicherungen: die neueste bleibt immer, der Rest nur bis max. Anzahl und Alter.
 function Pflege-Archive([switch]$Still) {
-    $frei = [long]0; $anzLogs = 0; $anzBackups = 0
+    $frei = [long]0; $anzLogs = 0; $anzBackups = 0; $anzReste = 0
     try {
         $grenzeLog = (Get-Date).AddDays(-1 * [int]$script:Cfg.LogTage)
         $logs = @(Get-ChildItem $logOrdner -Filter 'Wartung_*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
@@ -883,9 +896,10 @@ function Pflege-Archive([switch]$Still) {
         }
         $grenzeBk = (Get-Date).AddDays(-1 * [int]$script:Cfg.BackupTage)
         $alle = @(Get-ChildItem $backupOrdner -Filter 'Treiber_*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending)
-        foreach ($b in @($alle | Where-Object { -not (Ist-GueltigeSicherung $_) })) {   # Reste misslungener Sicherungen
+        foreach ($b in @($alle | Where-Object { -not (Ist-GueltigeSicherung $_) })) {   # Reste abgebrochener oder beschädigter Sicherungen
+            $frei += $(if ($b.PSIsContainer) { Ordner-Groesse $b.FullName } else { $b.Length })
             Remove-Item -LiteralPath $b.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            $anzBackups++
+            $anzReste++
         }
         $bk = @($alle | Where-Object { Ist-GueltigeSicherung $_ })
         $i = 0
@@ -899,9 +913,10 @@ function Pflege-Archive([switch]$Still) {
             }
         }
     } catch { Hinweis ((T 'Archiv-Pflege: {0}') -f $_.Exception.Message) }
+    if ($anzReste -gt 0) { Info ((T 'Archiv-Pflege: {0} unfertige oder beschädigte Treiber-Sicherung(en) entfernt (z. B. nach einem Abbruch).') -f $anzReste) }
     if ($anzLogs + $anzBackups -gt 0) {
         Info ((T 'Archiv-Pflege: {0} alte Logs und {1} alte Treiber-Sicherungen gelöscht ({2:N1} MB frei).') -f $anzLogs, $anzBackups, ($frei / 1MB))
-    } elseif (-not $Still) { Info (T 'Archiv-Pflege: nichts Altes zu löschen.') }
+    } elseif ($anzReste -eq 0 -and -not $Still) { Info (T 'Archiv-Pflege: nichts Altes zu löschen.') }
 }
 if (-not $NurAnzeigen) { Pflege-Archive -Still }
 
@@ -925,7 +940,7 @@ $script:StatusBlock = {
         $platten = @(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
             $z = $null; try { $z = $_ | Get-StorageReliabilityCounter -ErrorAction Stop } catch { }
             $temp = $null; $wear = $null
-            if ($z) { $temp = $z.Temperature; $wear = $z.Wear }
+            if ($z) { if ($z.Temperature -gt 0) { $temp = $z.Temperature }; $wear = $z.Wear }   # 0 °C = Sensor liefert nichts
             if ($_.HealthStatus -ne 'Healthy') { $w.Add(($txt.Zustand -f $_.FriendlyName, $_.HealthStatus)) }
             if ($temp -and $temp -gt 60) { $w.Add(($txt.Heiss -f $_.FriendlyName, $temp)) }
             if ($wear -and $wear -gt 80) { $w.Add(($txt.Verschleiss -f $_.FriendlyName, $wear)) }
@@ -963,7 +978,7 @@ function Zeige-Status($s) {
     if (@($s.Platten).Count -gt 0) {
         Tabelle @($s.Platten) @(
             @{ n = (T 'Name'); e = { $_.Name } }, @{ n = (T 'Typ'); e = { $_.Typ } }, @{ n = (T 'Zustand'); e = { $_.Zustand } },
-            @{ n = (T 'Temp. °C'); e = { $_.TempC } }, @{ n = (T 'Verschleiß %'); e = { $_.VerschleissProzent } })
+            @{ n = (T 'Temp. °C'); e = { if ($null -eq $_.TempC) { '-' } else { $_.TempC } } }, @{ n = (T 'Verschleiß %'); e = { $_.VerschleissProzent } })
     }
     if (@($s.Warnungen).Count -eq 0) { Gut (T 'Keine Warnungen.') } else { foreach ($x in @($s.Warnungen)) { Hinweis $x } }
 }
@@ -996,7 +1011,7 @@ function Schreibe-Bericht($s) {
     [void]$h.AppendLine("<h2>$(& $e (T 'Laufwerke'))</h2><table><tr><th>$(& $e (T 'Laufwerk'))</th><th>$(& $e (T 'Gesamt GB'))</th><th>$(& $e (T 'Frei GB'))</th><th>$(& $e (T 'Frei %'))</th></tr>")
     foreach ($l in @($s.Laufwerke)) { [void]$h.AppendLine("<tr><td>$(& $e $l.Laufwerk)</td><td>$(& $e $l.GesamtGB)</td><td>$(& $e $l.FreiGB)</td><td>$(& $e $l.FreiProzent)</td></tr>") }
     [void]$h.AppendLine("</table><h2>$(& $e (T 'Datenträger'))</h2><table><tr><th>$(& $e (T 'Name'))</th><th>$(& $e (T 'Typ'))</th><th>$(& $e (T 'Zustand'))</th><th>$(& $e (T 'Temp. °C'))</th><th>$(& $e (T 'Verschleiß %'))</th></tr>")
-    foreach ($d in @($s.Platten)) { [void]$h.AppendLine("<tr><td>$(& $e $d.Name)</td><td>$(& $e $d.Typ)</td><td>$(& $e $d.Zustand)</td><td>$(& $e $d.TempC)</td><td>$(& $e $d.VerschleissProzent)</td></tr>") }
+    foreach ($d in @($s.Platten)) { [void]$h.AppendLine("<tr><td>$(& $e $d.Name)</td><td>$(& $e $d.Typ)</td><td>$(& $e $d.Zustand)</td><td>$(if ($null -eq $d.TempC) { '-' } else { & $e $d.TempC })</td><td>$(& $e $d.VerschleissProzent)</td></tr>") }
     [void]$h.AppendLine('</table>')
     if ($sich.Count -gt 0) {
         $klasse = @{ Gruen = 'ok'; Gelb = 'g'; Rot = 'w'; Grau = 'grau' }
@@ -1095,27 +1110,31 @@ function Modul-TreiberBackup {
         return
     }
     $ziel = Join-Path $backupOrdner ('Treiber_{0:yyyy-MM-dd_HH-mm}' -f (Get-Date))
+    $roh = $ziel + '_unfertig'   # erst nach vollständigem Export umbenannt; ein Abbruch hinterlässt nur "_unfertig"
     try {   # misslingt der Export, wird der Rest gelöscht und der Fehler weitergegeben (dann löscht Modul-Treiber nichts)
-        New-Item -ItemType Directory -Path $ziel -Force -ErrorAction Stop | Out-Null
+        New-Item -ItemType Directory -Path $roh -Force -ErrorAction Stop | Out-Null
         Info ((T 'Exportiere nach {0} ...') -f $ziel)
-        Export-WindowsDriver -Online -Destination $ziel -ErrorAction Stop | Out-Null
-        $dateien = @(Get-ChildItem $ziel -Recurse -File)
+        Export-WindowsDriver -Online -Destination $roh -ErrorAction Stop | Out-Null
+        $dateien = @(Get-ChildItem $roh -Recurse -File)
         if (-not ($dateien | Where-Object { $_.Extension -eq '.inf' })) { throw (T 'Treiber-Export ist leer.') }
+        Rename-Item -LiteralPath $roh -NewName (Split-Path $ziel -Leaf) -ErrorAction Stop
     } catch {
-        Remove-Item -LiteralPath $ziel -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $roh -Recurse -Force -ErrorAction SilentlyContinue
         throw
     }
     $mbRoh = ($dateien | Measure-Object Length -Sum).Sum / 1MB
     $zip = "$ziel.zip"
+    $zipRoh = $ziel + '_unfertig.zip'   # erst nach erfolgreichem Packen umbenannt
     try {   # als ZIP packen spart Platz (der Ordner wird danach gelöscht); bei Fehler bleibt der Ordner
         Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [IO.Compression.ZipFile]::CreateFromDirectory($ziel, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
-        if ((Get-Item -LiteralPath $zip).Length -le 0) { throw (T 'ZIP ist leer.') }
+        [IO.Compression.ZipFile]::CreateFromDirectory($ziel, $zipRoh, [IO.Compression.CompressionLevel]::Optimal, $false)
+        if ((Get-Item -LiteralPath $zipRoh).Length -le 0) { throw (T 'ZIP ist leer.') }
+        Rename-Item -LiteralPath $zipRoh -NewName (Split-Path $zip -Leaf) -ErrorAction Stop
         Remove-Item -LiteralPath $ziel -Recurse -Force
         $ziel = $zip
         Gut ((T 'Treiber gesichert: {0:N1} MB als ZIP {1:N1} MB. Wiederherstellen: ZIP entpacken, dann pnputil /add-driver *.inf /subdirs /install') -f $mbRoh, ((Get-Item -LiteralPath $zip).Length / 1MB))
     } catch {
-        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $zipRoh -Force -ErrorAction SilentlyContinue
         Gut ((T 'Treiber gesichert ({0:N1} MB, ZIP nicht möglich: {1}). Wiederherstellen: pnputil /add-driver *.inf /subdirs /install') -f $mbRoh, $_.Exception.Message)
     }
     if ($stand) { $script:Cfg.TreiberStand = $stand; [void](Speichere-Cfg) }
@@ -1344,6 +1363,7 @@ function Sichere-TreiberPflicht {
 
 function Entferne-Treiberpakete($liste, [switch]$Deinstallieren) {
     $anz = 0
+    $script:TreiberAbgelehnt = @()
     foreach ($x in @($liste)) {
         # Ohne /uninstall lehnt Windows Pakete ab, die noch gebraucht werden. /force wird bewusst nicht benutzt.
         if ($Deinstallieren) { & pnputil.exe /delete-driver $x.Paket /uninstall *> $null } else { & pnputil.exe /delete-driver $x.Paket *> $null }
@@ -1356,7 +1376,7 @@ function Entferne-Treiberpakete($liste, [switch]$Deinstallieren) {
         }
         if ($code -eq 3010) { $script:NeustartEmpfohlen = $true }
         if ($weg) { Gut ((T '{0} entfernt ({1}, {2}, {3}).') -f $x.Paket, $x.Original, $x.Anbieter, $x.Version); $script:Zaehler.Entfernt++; $anz++ }
-        else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $x.Paket, $code); $script:Zaehler.Behalten++ }
+        else { Info ((T '{0} bleibt erhalten (noch in Benutzung oder nicht löschbar, Code {1}).') -f $x.Paket, $code); $script:Zaehler.Behalten++; $script:TreiberAbgelehnt += $x }
     }
     return $anz
 }
@@ -1417,18 +1437,21 @@ function Modul-Treiber {
     if ($ausgenommen.Count -gt 0) { Info ((T '{0} Pakete stehen auf der Ausnahmeliste (Einstellungen [E], Punkt 6).') -f $ausgenommen.Count) }
 
     Unter (T 'Benutzte Treiber, die älter als 3 Jahre sind')
-    $datumFormat = T 'dd.MM.yyyy'
     $grenze = (Get-Date).AddYears(-3)
     $geraeteCim = @()
     try { $geraeteCim = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object { "$($_.InfName)" -match '^oem\d+\.inf$' }) } catch { }
     $alt = @($geraeteCim | Where-Object { $_.DeviceName -and (Treiber-Datum $_.DriverDate) -and (Treiber-Datum $_.DriverDate) -lt $grenze } |
-             Sort-Object { Treiber-Datum $_.DriverDate } | Select-Object -First 15)
+             Group-Object InfName | ForEach-Object {   # ein Eintrag je Paket, auch wenn es mehrere Geräte benutzen
+                 $g = $_.Group[0]
+                 [pscustomobject]@{ Name = (@($_.Group | ForEach-Object DeviceName | Select-Object -Unique) -join ', '); Anzahl = $_.Count
+                                    Anbieter = $g.DriverProviderName; Version = $g.DriverVersion; Datum = (Treiber-Datum $g.DriverDate); Paket = $_.Name }
+             } | Sort-Object Datum | Select-Object -First 15)
     if ($alt.Count -eq 0) { Gut (T 'Keine. Alle benutzten Drittanbieter-Treiber sind jünger als 3 Jahre.') }
     else {
-        Info ((T '{0} Geräte nutzen einen Treiber älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):') -f $alt.Count)
+        Info ((T '{0} benutzte Treiberpakete sind älter als 3 Jahre (das ist oft in Ordnung, z. B. bei Chipsatz-Treibern):') -f $alt.Count)
         Tabelle $alt @(
-            @{ n = (T 'Gerät'); e = { $_.DeviceName } }, @{ n = (T 'Anbieter'); e = { $_.DriverProviderName } },
-            @{ n = 'Version'; e = { $_.DriverVersion } }, @{ n = (T 'Datum'); e = { $x = Treiber-Datum $_.DriverDate; if ($x) { $x.ToString($datumFormat) } } }, @{ n = (T 'Paket'); e = { $_.InfName } })
+            @{ n = (T 'Gerät'); e = { $_.Name } }, @{ n = (T 'Anzahl'); e = { $_.Anzahl } }, @{ n = (T 'Anbieter'); e = { $_.Anbieter } },
+            @{ n = 'Version'; e = { $_.Version } }, @{ n = (T 'Datum'); e = { $_.Datum.ToString('yyyy-MM-dd') } }, @{ n = (T 'Paket'); e = { $_.Paket } })
         Info (T 'Neuere Versionen: Modul "Treiber-Updates" prüft Windows Update; sonst auf der Seite des Geräte-Herstellers nachsehen.')
         Info (T 'Das Datum dient nur zur Info, gelöscht wird nie nach Alter.')
     }
@@ -1443,6 +1466,7 @@ function Modul-Treiber {
     Pruefe-Wiederkehrer $inv
 
     Unter (T 'Alte Treiberpakete entfernen')
+    $abgelehnt = @()
     if ($kandidaten.Count -eq 0) { Info (T 'Nichts zu entfernen.') }
     elseif ($NurAnzeigen) { Info ((T 'Nur anzeigen: {0} würden entfernt, {1} nur nach Rückfrage.') -f $auto.Count, $frage.Count) }
     else {
@@ -1465,6 +1489,7 @@ function Modul-Treiber {
         else {
             Sichere-TreiberPflicht   # schlägt die Sicherung fehl, endet das Modul hier und es wird nichts gelöscht
             $anz = Entferne-Treiberpakete $wahl
+            $abgelehnt = @($script:TreiberAbgelehnt | Where-Object { $frage -contains $_ })   # Windows lehnt ab, solange Geister-Einträge auf das Paket zeigen
             $nachher = @(Get-WindowsDriver -Online -ErrorAction SilentlyContinue).Count
             Info ((T 'Treiberpakete vorher {0}, nachher {1} ({2} entfernt).') -f $vorher, $nachher, $anz)
             if ($anz -gt 0) {
@@ -1480,7 +1505,14 @@ function Modul-Treiber {
     else {
         Info ((T '{0} Einträge nicht angeschlossener Geräte (USB, HID, Monitor, Audio-Endpunkte u. a.; Windows-eigene Einträge, Drucker und Ausnahmen bleiben außen vor).') -f $geister.Count)
         if ($NurAnzeigen) { Tabelle ($geister | Select-Object -First 30) @('Klasse', 'Name', 'Id') }
-        elseif ($GeisterEntfernen -or (-not $Unbeaufsichtigt -and (JaNein (T 'Diese Einträge entfernen (Liste wird vorher als CSV gesichert)?')))) { Entferne-Geister $geister }
+        elseif ($GeisterEntfernen -or (-not $Unbeaufsichtigt -and (JaNein (T 'Diese Einträge entfernen (Liste wird vorher als CSV gesichert)?')))) {
+            Entferne-Geister $geister
+            if ($abgelehnt.Count -gt 0 -and $script:Zaehler.Geister -gt 0) {
+                Info ((T 'Neuer Versuch für {0} abgelehnte Pakete, nachdem die Geister-Einträge entfernt sind:') -f $abgelehnt.Count)
+                $script:Zaehler.Behalten -= $abgelehnt.Count
+                if ((Entferne-Treiberpakete $abgelehnt) -gt 0) { $script:NeustartEmpfohlen = $true }
+            }
+        }
         else { Info (T 'Nicht entfernt. Entfernen: hier mit j bestätigen oder Parameter -GeisterEntfernen.') }
     }
 }
@@ -1684,7 +1716,9 @@ function Modul-Aufraeumen {
             catch { Info ((T 'Papierkorb auf {0}: nicht geleert (evtl. schon leer).') -f $d) }
         }
     }
-    Gut ((T 'Freier Platz auf {0}: insgesamt {1} MB mehr.') -f $lw, [math]::Round(((Get-PSDrive -Name $lw).Free - $frei0) / 1MB, 1))
+    $diff = [math]::Round(((Get-PSDrive -Name $lw).Free - $frei0) / 1MB, 1)
+    if ($diff -ge 0) { Gut ((T 'Freier Platz auf {0}: insgesamt {1} MB mehr.') -f $lw, $diff) }
+    else { Info ((T 'Freier Platz auf {0}: {1} MB weniger als vorher (Windows legt in der Zwischenzeit z. B. Updates ab).') -f $lw, (-$diff)) }
 }
 
 function Modul-Integritaet {
@@ -1708,7 +1742,11 @@ function Modul-Laufwerke {
         Tabelle $platten @('FriendlyName', 'MediaType', 'BusType', @{ n = 'GB'; e = { [math]::Round($_.Size / 1GB) } }, 'HealthStatus', 'OperationalStatus')
         foreach ($p in $platten) {
             $z = $p | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
-            if ($z) { Info ((T '{0}: {1} °C, Verschleiß {2}, Betriebsstunden {3}, Lesefehler {4}') -f $p.FriendlyName, $z.Temperature, $z.Wear, $z.PowerOnHours, $z.ReadErrorsTotal) }
+            if ($z) {
+                $temp = $(if ($z.Temperature -gt 0) { $z.Temperature } else { '-' })
+                $werte = foreach ($v in $z.Wear, $z.PowerOnHours, $z.ReadErrorsTotal) { if ($null -eq $v -or "$v" -eq '') { '-' } else { $v } }
+                Info ((T '{0}: {1} °C, Verschleiß {2}, Betriebsstunden {3}, Lesefehler {4}') -f $p.FriendlyName, $temp, $werte[0], $werte[1], $werte[2])
+            }
             if ($p.HealthStatus -ne 'Healthy') { Hinweis ((T '{0}: Zustand = {1}. Backup machen!') -f $p.FriendlyName, $p.HealthStatus) }
         }
     }
@@ -1766,7 +1804,7 @@ function Modul-Bericht {
     Info ((T 'RAM:           {0:N1} GB frei von {1:N1} GB') -f ($os.FreePhysicalMemory / 1MB), ($os.TotalVisibleMemorySize / 1MB))
 
     Unter (T 'Autostart-Einträge')
-    $autostart = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
+    $autostart = @(Hole-Autostart)
     Info ((T '{0} Einträge:') -f $autostart.Count)
     Tabelle $autostart @('Name', 'Location', 'Command')
 
@@ -2100,8 +2138,16 @@ function Pfad-AusBefehl([string]$befehl, [string]$ort) {
     }
     return $p
 }
+# Autostart-Einträge ohne Doppelte: Windows liefert HKU\.DEFAULT und HKU\S-1-5-18 (derselbe Bereich) getrennt
+function Hole-Autostart {
+    $gesehen = @{}
+    return @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue | Where-Object {
+        $k = '{0}|{1}' -f $_.Name, $_.Command
+        if ($gesehen.ContainsKey($k)) { $false } else { $gesehen[$k] = $true; $true }
+    })
+}
 function Modul-Autostart {
-    $eintraege = @(Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)
+    $eintraege = @(Hole-Autostart)
     if ($eintraege.Count -eq 0) { Info (T 'Keine Autostart-Einträge gefunden.'); return }
     $txt = @{ Fehlt = T 'Datei fehlt'; Ohne = T 'nicht signiert'; Gut = T 'signiert'; Kaputt = T 'Signatur ungültig'; Unklar = T 'unbekannt' }
     $zeilen = foreach ($e in $eintraege) {
@@ -2574,7 +2620,7 @@ function Zeige-Kopf {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $frei = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':') -ErrorAction Stop).Free / 1GB
         Write-Host ((T '  {0}  |  {1} (Build {2})  |  Uptime {3:N1} Tage  |  {4}: {5:N0} GB frei') -f
-            $env:COMPUTERNAME, $os.Caption, $os.BuildNumber, ((Get-Date) - $os.LastBootUpTime).TotalDays, $env:SystemDrive, $frei) -ForegroundColor DarkGray
+            $env:COMPUTERNAME, $os.Caption, $os.BuildNumber, ((Get-Date) - $os.LastBootUpTime).TotalDays, $env:SystemDrive.TrimEnd(':'), $frei) -ForegroundColor DarkGray
     } catch { }
     Write-Host ((T '  Letzter Lauf: {0}') -f (Letzter-Lauf)) -ForegroundColor DarkGray
     if ($script:Aus.Count -gt 0) { Write-Host ((T '  Ausgenommene Laufwerke: {0}') -f (($script:Aus | ForEach-Object { "${_}:" }) -join ', ')) -ForegroundColor DarkGray }
