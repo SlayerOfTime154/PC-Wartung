@@ -87,7 +87,7 @@ param(
 if ($WhatIfPreference) { $NurAnzeigen = [switch]$true; $WhatIfPreference = $false }
 
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2026-12-31.3'
+$script:Version = '2027-01-01.1'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -319,7 +319,7 @@ $enPaare = @(
     'Windows-Abbild und Systemdateien prüfen', 'Check Windows image and system files'
     'Health/SMART, Belegung, chkdsk, TRIM', 'Health/SMART, usage, chkdsk, TRIM'
     'Netzwerk', 'Network'
-    'DNS leeren, Test, optional Reset', 'Flush DNS, test, optional reset'
+    'DNS leeren, Test, Brücken-Prüfung, optional Reset', 'Flush DNS, test, bridge check, optional reset'
     'Systembericht', 'System report'
     'Uptime, RAM, Autostart, Fehler, Abstürze', 'Uptime, RAM, autostart, errors, crashes'
     'Hardware-Inventar', 'Hardware inventory'
@@ -446,7 +446,9 @@ $enPaare = @(
     'RSC und LSO für {0} ausschalten? (Verbindung kann kurz abbrechen)', 'Turn off RSC and LSO for {0}? (connection may drop briefly)'
     '{0}: RSC und LSO ausgeschaltet. Zurück: Enable-NetAdapterRsc bzw. Enable-NetAdapterLso -Name "{0}"', '{0}: RSC and LSO turned off. To undo: Enable-NetAdapterRsc and Enable-NetAdapterLso -Name "{0}"'
     '{0}: RSC oder LSO ließ sich nicht ausschalten.', '{0}: RSC or LSO could not be turned off.'
-    'Feste IP-Adresse gefunden: {0}. Ein Zurücksetzen löscht sie wahrscheinlich, danach muss sie neu eingetragen werden.', 'Static IP address found: {0}. A reset will probably delete it, and you would have to enter it again.'
+    'Feste IP-Adresse eingetragen: {0}.', 'Static IP address set: {0}.'
+    'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server. Danach muss beides neu eingetragen werden.', 'The reset will probably delete the static IP on {0} and manually set DNS servers. Both will have to be entered again afterwards.'
+    'Wirklich zurücksetzen?', 'Really reset?'
     'Windows:       {0} (Build {1})', 'Windows:       {0} (build {1})'
     'Letzter Start: {0:dd.MM.yyyy HH:mm} ({1:N1} Tage her)', 'Last boot:     {0:yyyy-MM-dd HH:mm} ({1:N1} days ago)'
     'Herunterfahren mit Schnellstart ist kein echter Neustart. Für einen frischen Zustand "Neu starten" wählen.', 'Shutting down with Fast Startup is not a real restart. Choose "Restart" for a fresh state.'
@@ -1116,7 +1118,7 @@ $script:Registry = @(
     @('Integritaet',   'Systemdateien (DISM/SFC)', 'Windows-Abbild und Systemdateien prüfen',      $false),
     @('Laufwerke',     'Laufwerke',                'Health/SMART, Belegung, chkdsk, TRIM',         $false),
     @('GrosseOrdner',  'Größte Ordner',            'Was belegt das Systemlaufwerk? (nur Anzeige)', $false),
-    @('Netzwerk',      'Netzwerk',                 'DNS leeren, Test, optional Reset',             $false),
+    @('Netzwerk',      'Netzwerk',                 'DNS leeren, Test, Brücken-Prüfung, optional Reset', $false),
     @('Bericht',       'Systembericht',            'Uptime, RAM, Autostart, Fehler, Abstürze',     $false),
     @('Autostart',     'Autostart prüfen',         'Fehlende Dateien und Signaturen',              $false),
     @('Inventar',      'Hardware-Inventar',        'Board, BIOS, CPU, RAM-Riegel, GPU, TPM',       $false),
@@ -1890,11 +1892,17 @@ function Modul-Netzwerk {
     if ($NurAnzeigen) { return }
     & ipconfig.exe /flushdns | Out-Null
     Gut (T 'DNS-Cache geleert.')
+    $fest = @()
     if (-not $Unbeaufsichtigt) {
         $fest = @(Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Manual -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -notlike 'vEthernet*' })
-        if ($fest.Count -gt 0) { Hinweis ((T 'Feste IP-Adresse gefunden: {0}. Ein Zurücksetzen löscht sie wahrscheinlich, danach muss sie neu eingetragen werden.') -f (($fest | ForEach-Object { "$($_.InterfaceAlias) $($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')) }
+        # nur Info (zählt nicht als Hinweis); gewarnt wird erst, wenn wirklich zurückgesetzt werden soll
+        if ($fest.Count -gt 0) { Info ((T 'Feste IP-Adresse eingetragen: {0}.') -f (($fest | ForEach-Object { "$($_.InterfaceAlias) $($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')) }
     }
     if (JaNein (T 'Winsock und TCP/IP komplett zurücksetzen? (Neustart nötig)')) {
+        if ($fest.Count -gt 0) {
+            Hinweis ((T 'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server. Danach muss beides neu eingetragen werden.') -f ((@($fest.InterfaceAlias) | Select-Object -Unique) -join ', '))
+            if (-not (JaNein (T 'Wirklich zurücksetzen?'))) { Info (T 'Nicht zurückgesetzt.'); return }
+        }
         & netsh.exe winsock reset | Out-Null
         & netsh.exe int ip reset | Out-Null
         $script:NeustartEmpfohlen = $true
