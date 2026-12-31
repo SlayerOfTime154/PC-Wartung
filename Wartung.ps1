@@ -440,6 +440,8 @@ $enPaare = @(
     # Netzwerkbrücke und feste IP (2026-12-31.3)
     'Netzwerkbrücke', 'Network bridge'
     '{0}: RSC und LSO sind aus.', '{0}: RSC and LSO are off.'
+    '{0}: RSC und LSO werden nicht unterstützt.', '{0}: RSC and LSO are not supported.'
+    '{0} ist aktiv, aber kein Mitglied der Brücke wurde erkannt. RSC/LSO wurde nicht geprüft (Ausgabe von "netsh bridge show adapter" prüfen).', '{0} is active, but no bridge member was detected. RSC/LSO was not checked (check the output of "netsh bridge show adapter").'
     '{0}: RSC oder LSO ist an. Zusammen mit einer Netzwerkbrücke kann das den Download stark bremsen.', '{0}: RSC or LSO is on. Together with a network bridge this can slow downloads down a lot.'
     'RSC und LSO für {0} ausschalten? (Verbindung kann kurz abbrechen)', 'Turn off RSC and LSO for {0}? (connection may drop briefly)'
     '{0}: RSC und LSO ausgeschaltet. Zurück: Enable-NetAdapterRsc bzw. Enable-NetAdapterLso -Name "{0}"', '{0}: RSC and LSO turned off. To undo: Enable-NetAdapterRsc and Enable-NetAdapterLso -Name "{0}"'
@@ -1839,31 +1841,43 @@ function Get-BrueckenAdapter {
     foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue)) {
         if (-not $a.InterfaceGuid) { continue }
         foreach ($z in $zeilen) {
-            if ("$z".Contains($a.InterfaceGuid) -and "$z" -match '\s(Yes|No|Ja|Nein)\s+(Yes|No|Ja|Nein)\s+\S+\s*$' -and $Matches[1] -in 'Yes', 'Ja') { $a; break }
+            if ("$z".IndexOf("$($a.InterfaceGuid)", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and "$z" -match '\s(Yes|No|Ja|Nein)\s+(Yes|No|Ja|Nein)\s+\S+\s*$' -and $Matches[1] -in 'Yes', 'Ja') { $a; break }
         }
     }
 }
 
-# $true, wenn RSC oder LSO am Adapter an ist
+# 'An' = RSC oder LSO ist an, 'Aus' = beides aus, 'NichtUnterstuetzt' = der Adapter kann weder RSC noch LSO
 function Test-RscLso([string]$name) {
     $rsc = Get-NetAdapterRsc -Name $name -ErrorAction SilentlyContinue
     $lso = Get-NetAdapterLso -Name $name -ErrorAction SilentlyContinue
-    return [bool]($rsc.IPv4Enabled -or $rsc.IPv6Enabled -or $lso.V1IPv4Enabled -or $lso.IPv4Enabled -or $lso.IPv6Enabled)
+    if (-not $rsc -and -not $lso) { return 'NichtUnterstuetzt' }
+    if ($rsc.IPv4Enabled -or $rsc.IPv6Enabled -or $lso.V1IPv4Enabled -or $lso.IPv4Enabled -or $lso.IPv6Enabled) { return 'An' }
+    return 'Aus'
 }
 
 # RSC/LSO fassen Pakete zusammen. In einer Netzwerkbrücke kann das den Durchsatz stark drücken.
 function Pruefe-Netzwerkbruecke {
     $adapter = @(Get-BrueckenAdapter)
-    if ($adapter.Count -eq 0) { return }
+    if ($adapter.Count -eq 0) {
+        # Kein stiller Fehler: Brücken-Adapter aktiv, aber kein Mitglied erkannt (z. B. andere netsh-Ausgabe)
+        $bruecke = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -like '*Multiplexor*' })
+        if ($bruecke.Count -gt 0) {
+            Unter (T 'Netzwerkbrücke')
+            Hinweis ((T '{0} ist aktiv, aber kein Mitglied der Brücke wurde erkannt. RSC/LSO wurde nicht geprüft (Ausgabe von "netsh bridge show adapter" prüfen).') -f (($bruecke | ForEach-Object { $_.Name }) -join ', '))
+        }
+        return
+    }
     Unter (T 'Netzwerkbrücke')
     foreach ($a in $adapter) {
-        if (-not (Test-RscLso $a.Name)) { Gut ((T '{0}: RSC und LSO sind aus.') -f $a.Name); continue }
+        $zustand = Test-RscLso $a.Name
+        if ($zustand -eq 'NichtUnterstuetzt') { Info ((T '{0}: RSC und LSO werden nicht unterstützt.') -f $a.Name); continue }
+        if ($zustand -eq 'Aus') { Gut ((T '{0}: RSC und LSO sind aus.') -f $a.Name); continue }
         Hinweis ((T '{0}: RSC oder LSO ist an. Zusammen mit einer Netzwerkbrücke kann das den Download stark bremsen.') -f $a.Name)
         if ($NurAnzeigen -or -not (JaNein ((T 'RSC und LSO für {0} ausschalten? (Verbindung kann kurz abbrechen)') -f $a.Name))) { continue }
-        Disable-NetAdapterRsc -Name $a.Name -ErrorAction SilentlyContinue
-        Disable-NetAdapterLso -Name $a.Name -ErrorAction SilentlyContinue
+        Disable-NetAdapterRsc -Name $a.Name -Confirm:$false -ErrorAction SilentlyContinue
+        Disable-NetAdapterLso -Name $a.Name -Confirm:$false -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 5
-        if (Test-RscLso $a.Name) { Hinweis ((T '{0}: RSC oder LSO ließ sich nicht ausschalten.') -f $a.Name) }
+        if ((Test-RscLso $a.Name) -eq 'An') { Hinweis ((T '{0}: RSC oder LSO ließ sich nicht ausschalten.') -f $a.Name) }
         else { Gut ((T '{0}: RSC und LSO ausgeschaltet. Zurück: Enable-NetAdapterRsc bzw. Enable-NetAdapterLso -Name "{0}"') -f $a.Name) }
     }
 }
