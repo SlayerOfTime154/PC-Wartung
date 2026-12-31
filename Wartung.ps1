@@ -87,7 +87,7 @@ param(
 if ($WhatIfPreference) { $NurAnzeigen = [switch]$true; $WhatIfPreference = $false }
 
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2027-01-01.1'
+$script:Version = '2027-01-01.2'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -449,6 +449,8 @@ $enPaare = @(
     'Feste IP-Adresse eingetragen: {0}.', 'Static IP address set: {0}.'
     'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server. Danach muss beides neu eingetragen werden.', 'The reset will probably delete the static IP on {0} and manually set DNS servers. Both will have to be entered again afterwards.'
     'Wirklich zurücksetzen?', 'Really reset?'
+    'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server und entfernt die Netzwerkbrücke ({1}). Danach müssen IP und DNS neu eingetragen und die Brücke neu eingerichtet werden.', 'The reset will probably delete the static IP on {0} and manually set DNS servers, and remove the network bridge ({1}). Afterwards IP and DNS have to be entered again and the bridge set up again.'
+    'Das Zurücksetzen entfernt wahrscheinlich die Netzwerkbrücke ({0}). Danach muss sie neu eingerichtet werden.', 'The reset will probably remove the network bridge ({0}). It will have to be set up again afterwards.'
     'Windows:       {0} (Build {1})', 'Windows:       {0} (build {1})'
     'Letzter Start: {0:dd.MM.yyyy HH:mm} ({1:N1} Tage her)', 'Last boot:     {0:yyyy-MM-dd HH:mm} ({1:N1} days ago)'
     'Herunterfahren mit Schnellstart ist kein echter Neustart. Für einen frischen Zustand "Neu starten" wählen.', 'Shutting down with Fast Startup is not a real restart. Choose "Restart" for a fresh state.'
@@ -1859,11 +1861,14 @@ function Test-RscLso([string]$name) {
 
 # RSC/LSO fassen Pakete zusammen. In einer Netzwerkbrücke kann das den Durchsatz stark drücken.
 function Pruefe-Netzwerkbruecke {
+    $script:BrueckeNamen = @()   # für die Warnung vor dem Reset: Mitglieder der Brücke oder der Brücken-Adapter selbst
     $adapter = @(Get-BrueckenAdapter)
+    if ($adapter.Count -gt 0) { $script:BrueckeNamen = @($adapter | ForEach-Object { $_.Name }) }
     if ($adapter.Count -eq 0) {
         # Kein stiller Fehler: Brücken-Adapter aktiv, aber kein Mitglied erkannt (z. B. andere netsh-Ausgabe)
         $bruecke = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -like '*Multiplexor*' })
         if ($bruecke.Count -gt 0) {
+            $script:BrueckeNamen = @($bruecke | ForEach-Object { $_.Name })
             Unter (T 'Netzwerkbrücke')
             Hinweis ((T '{0} ist aktiv, aber kein Mitglied der Brücke wurde erkannt. RSC/LSO wurde nicht geprüft (Ausgabe von "netsh bridge show adapter" prüfen).') -f (($bruecke | ForEach-Object { $_.Name }) -join ', '))
         }
@@ -1899,8 +1904,17 @@ function Modul-Netzwerk {
         if ($fest.Count -gt 0) { Info ((T 'Feste IP-Adresse eingetragen: {0}.') -f (($fest | ForEach-Object { "$($_.InterfaceAlias) $($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')) }
     }
     if (JaNein (T 'Winsock und TCP/IP komplett zurücksetzen? (Neustart nötig)')) {
-        if ($fest.Count -gt 0) {
-            Hinweis ((T 'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server. Danach muss beides neu eingetragen werden.') -f ((@($fest.InterfaceAlias) | Select-Object -Unique) -join ', '))
+        $bruecke = @($script:BrueckeNamen)
+        if ($fest.Count -gt 0 -or $bruecke.Count -gt 0) {
+            $ipText = (@($fest | ForEach-Object { $_.InterfaceAlias }) | Select-Object -Unique) -join ', '
+            $brText = $bruecke -join ', '
+            if ($fest.Count -gt 0 -and $bruecke.Count -gt 0) {
+                Hinweis ((T 'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server und entfernt die Netzwerkbrücke ({1}). Danach müssen IP und DNS neu eingetragen und die Brücke neu eingerichtet werden.') -f $ipText, $brText)
+            } elseif ($fest.Count -gt 0) {
+                Hinweis ((T 'Das Zurücksetzen löscht wahrscheinlich die feste IP auf {0} und fest eingetragene DNS-Server. Danach muss beides neu eingetragen werden.') -f $ipText)
+            } else {
+                Hinweis ((T 'Das Zurücksetzen entfernt wahrscheinlich die Netzwerkbrücke ({0}). Danach muss sie neu eingerichtet werden.') -f $brText)
+            }
             if (-not (JaNein (T 'Wirklich zurücksetzen?'))) { Info (T 'Nicht zurückgesetzt.'); return }
         }
         & netsh.exe winsock reset | Out-Null
