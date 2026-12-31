@@ -88,7 +88,7 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 | System files (`Integritaet`) | DISM + SFC |
 | Drives (`Laufwerke`) | Health/SMART, usage, chkdsk, TRIM |
 | Largest folders (`GrosseOrdner`) | Shows what fills the system drive (display only) |
-| Network (`Netzwerk`) | DNS flush, test, optional reset |
+| Network (`Netzwerk`) | DNS flush, test, network bridge check (RSC/LSO), optional reset |
 | System report (`Bericht`) | Uptime, RAM, startup, errors, crashes |
 | Check startup (`Autostart`) | Flags startup entries with missing files or invalid signatures (display only) |
 | Hardware inventory (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
@@ -323,7 +323,7 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 | Systemdateien (`Integritaet`) | DISM + SFC |
 | Laufwerke (`Laufwerke`) | Health/SMART, Belegung, chkdsk, TRIM |
 | Größte Ordner (`GrosseOrdner`) | Zeigt, was das Systemlaufwerk belegt (nur Anzeige) |
-| Netzwerk (`Netzwerk`) | DNS leeren, Test, optional Reset |
+| Netzwerk (`Netzwerk`) | DNS leeren, Test, Prüfung der Netzwerkbrücke (RSC/LSO), optional Reset |
 | Systembericht (`Bericht`) | Uptime, RAM, Autostart, Fehler, Abstürze |
 | Autostart prüfen (`Autostart`) | Markiert Autostart-Einträge mit fehlender Datei oder ungültiger Signatur (nur Anzeige) |
 | Hardware-Inventar (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
@@ -474,6 +474,10 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-31 (Version 2026-12-31.3: Netzwerkbrücke)**
+- Windows, Netzwerk: Steckt ein Adapter in einer Netzwerkbrücke und sind RSC oder LSO an, meldet das Modul das und bietet an, beides auszuschalten. Die Kombination kann den Download stark bremsen. Ohne Brücke ändert sich nichts; mit „Nur anzeigen“ und unbeaufsichtigt wird nur gemeldet.
+- Windows, Netzwerk: Vor dem Zurücksetzen von Winsock und TCP/IP wird gewarnt, wenn eine feste IP-Adresse eingetragen ist.
 
 **2026-12-31 (Version 2026-12-31.2: Win11Debloat erweitert)**
 - Win11Debloat auf Version 2026.12.28-r2 aktualisiert (offizielles Release, Prüfsumme gegen die veröffentlichte SHA256SUMS geprüft). Neu darin u. a.: Hintergrund-Apps, Edge-Schnellstart, Explorer-Vorladen, Sperrbildschirm, NumLock, Defender-Probenübermittlung und Benutzerinfo im Startmenü abschaltbar; korrigierte Rückgängig-Dateien; zuverlässigere Läufe ohne Fenster; vollständigere Wiederherstellung von Registry-Sicherungen; WhatsApp und Adobe Express in der App-Liste. Click to Do ist jetzt Teil von „Recall deaktivieren“.
