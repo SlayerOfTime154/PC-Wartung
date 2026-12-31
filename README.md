@@ -88,7 +88,7 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 | System files (`Integritaet`) | DISM + SFC |
 | Drives (`Laufwerke`) | Health/SMART, usage, chkdsk, TRIM |
 | Largest folders (`GrosseOrdner`) | Shows what fills the system drive (display only) |
-| Network (`Netzwerk`) | DNS flush, test, network bridge check (RSC/LSO), optional reset |
+| Network (`Netzwerk`) | DNS flush, test, network bridge check (RSC/LSO), optional reset (asks a second time if a static IP is set) |
 | System report (`Bericht`) | Uptime, RAM, startup, errors, crashes |
 | Check startup (`Autostart`) | Flags startup entries with missing files or invalid signatures (display only) |
 | Hardware inventory (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
@@ -323,7 +323,7 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 | Systemdateien (`Integritaet`) | DISM + SFC |
 | Laufwerke (`Laufwerke`) | Health/SMART, Belegung, chkdsk, TRIM |
 | Größte Ordner (`GrosseOrdner`) | Zeigt, was das Systemlaufwerk belegt (nur Anzeige) |
-| Netzwerk (`Netzwerk`) | DNS leeren, Test, Prüfung der Netzwerkbrücke (RSC/LSO), optional Reset |
+| Netzwerk (`Netzwerk`) | DNS leeren, Test, Prüfung der Netzwerkbrücke (RSC/LSO), optional Reset (bei fester IP mit zweiter Rückfrage) |
 | Systembericht (`Bericht`) | Uptime, RAM, Autostart, Fehler, Abstürze |
 | Autostart prüfen (`Autostart`) | Markiert Autostart-Einträge mit fehlender Datei oder ungültiger Signatur (nur Anzeige) |
 | Hardware-Inventar (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
@@ -474,6 +474,9 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2027-01-01 (Version 2027-01-01.1: Rückfrage vor dem Netzwerk-Reset)**
+- Windows, Netzwerk: Eine feste IP-Adresse wird vor der Reset-Frage nur noch als Info angezeigt (zählt nicht als Hinweis). Erst wenn der Reset von Winsock und TCP/IP mit „j“ bestätigt wird, kommt die Warnung, dass die feste IP und fest eingetragene DNS-Server wahrscheinlich gelöscht werden, und eine zweite Frage. Enter oder „n“ bricht ab („Nicht zurückgesetzt.“). Ohne feste IP bleibt es bei einer Frage.
 
 **2026-12-31 (Version 2026-12-31.3: Netzwerkbrücke)**
 - Windows, Netzwerk: Steckt ein Adapter in einer Netzwerkbrücke und sind RSC oder LSO an, meldet das Modul das und bietet an, beides auszuschalten. Die Kombination kann den Download stark bremsen. Ohne Brücke ändert sich nichts; mit „Nur anzeigen“ und unbeaufsichtigt wird nur gemeldet.
