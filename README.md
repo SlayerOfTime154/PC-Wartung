@@ -94,8 +94,9 @@ Logs and settings are stored in `Documents\Wartung-Logs`, driver backups in `Doc
 | Hardware inventory (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
 | Battery report (`Akku`) | Battery health (design vs. full charge capacity) and the Windows battery report (laptops only) |
 | Memory test (`Speichertest`), interactive | Opens Windows Memory Diagnostic |
-| Debloat (`Debloat`), interactive | Win11Debloat |
+| Debloat (`Debloat`), interactive | Win11Debloat (version 2026.12.28-r2, embedded): window, console menu, default profile, light profile, gaming profile (privacy, ads and AI off; Xbox, Game Bar, Store and drivers stay), repeat last selection, show status, undo single settings |
 | Restart options (`Startoptionen`), interactive | Safe mode, UEFI/BIOS, advanced startup, boot another system once (e.g. SteamOS on a second SSD) |
+| Privacy check (`DebloatStatus`) | Shows which Win11Debloat settings (telemetry, ads, Copilot, Recall, Bing, Edge, ...) are active according to the registry and which default bloat apps are installed (display only; also in the HTML report) |
 
 Every run (except `-NurAnzeigen`) is saved in `Documents\Wartung-Logs\verlauf.json` (last 50 runs). The summary compares free space and notes with the previous run; the HTML report shows the last 10 runs.
 
@@ -328,8 +329,9 @@ Protokolle und Einstellungen liegen unter `Dokumente\Wartung-Logs`, Treiber-Sich
 | Hardware-Inventar (`Inventar`) | Board, BIOS, CPU, RAM, GPU, TPM |
 | Akku-Bericht (`Akku`) | Akku-Zustand (Nennkapazität gegen aktuelle Kapazität) und der Windows-Akkubericht (nur Laptops) |
 | Speichertest (`Speichertest`), interaktiv | Öffnet die Windows-Speicherdiagnose |
-| Windows entrümpeln (`Debloat`), interaktiv | Win11Debloat |
+| Windows entrümpeln (`Debloat`), interaktiv | Win11Debloat (Version 2026.12.28-r2, eingebettet): Fenster, Konsolenmenü, Standardprofil, leichtes Profil, Gaming-Profil (Datenschutz, Werbung und KI aus; Xbox, Game Bar, Store und Treiber bleiben), letzte Auswahl wiederholen, Status anzeigen, einzelne Einstellungen zurücknehmen |
 | Neustart-Optionen (`Startoptionen`), interaktiv | Abgesicherter Modus, UEFI/BIOS, erweiterte Startoptionen, einmalig anderes System starten (z. B. SteamOS auf einer zweiten SSD) |
+| Datenschutz-Check (`DebloatStatus`) | Zeigt, welche Win11Debloat-Einstellungen (Telemetrie, Werbung, Copilot, Recall, Bing, Edge, ...) laut Registry aktiv sind und welche Standard-Werbe-Apps installiert sind (nur Anzeige; auch im HTML-Bericht) |
 
 Jeder Lauf (außer mit `-NurAnzeigen`) wird in `Dokumente\Wartung-Logs\verlauf.json` gespeichert (die letzten 50). Die Zusammenfassung vergleicht freien Platz und Hinweise mit dem vorigen Lauf, der HTML-Bericht zeigt die letzten 10 Läufe.
 
@@ -472,6 +474,11 @@ Geschrieben von **SlayerOfTime154** zusammen mit **Claude**, einem KI-Assistente
 Eigener Code: MIT-Lizenz, siehe `LICENSE`. Das eingebettete Win11Debloat steht unter seiner eigenen MIT-Lizenz, siehe `THIRD_PARTY_NOTICES.md`.
 
 ## Änderungen
+
+**2026-12-31 (Version 2026-12-31.2: Win11Debloat erweitert)**
+- Win11Debloat auf Version 2026.12.28-r2 aktualisiert (offizielles Release, Prüfsumme gegen die veröffentlichte SHA256SUMS geprüft). Neu darin u. a.: Hintergrund-Apps, Edge-Schnellstart, Explorer-Vorladen, Sperrbildschirm, NumLock, Defender-Probenübermittlung und Benutzerinfo im Startmenü abschaltbar; korrigierte Rückgängig-Dateien; zuverlässigere Läufe ohne Fenster; vollständigere Wiederherstellung von Registry-Sicherungen; WhatsApp und Adobe Express in der App-Liste. Click to Do ist jetzt Teil von „Recall deaktivieren“.
+- Windows entrümpeln: neue Punkte [5] Gaming-Profil, [6] Letzte Auswahl wiederholen, [7] Status anzeigen, [8] Einzelne Einstellungen zurücknehmen (mit Wiederherstellungspunkt; bei Telemetrie werden auch die Aufgaben in der Aufgabenplanung wieder eingeschaltet).
+- Neues Modul Datenschutz-Check (`DebloatStatus`, nur Anzeige, auch unbeaufsichtigt). Der HTML-/JSON-Bericht enthält einen Abschnitt „Datenschutz, Werbung und KI“.
 
 **2026-12-31 (Version 2026-12-31.1: Korrekturen nach dem ersten Lauf auf echtem Windows)**
 - Windows, Treiber-Sicherung: Ein abgebrochener Export oder ein abgebrochenes Packen hinterlässt nur noch Dateien mit „_unfertig“ im Namen. ZIP-Sicherungen zählen nur, wenn sie sich öffnen lassen und .inf-Dateien enthalten. Unfertige oder beschädigte Sicherungen werden von der Archiv-Pflege entfernt und verdrängen keine guten mehr.
