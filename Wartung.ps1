@@ -87,7 +87,7 @@ param(
 if ($WhatIfPreference) { $NurAnzeigen = [switch]$true; $WhatIfPreference = $false }
 
 # Versionsstand dieser Datei (Datum.Nummer). Das Selbst-Update vergleicht ihn mit der Fassung auf GitHub.
-$script:Version = '2026-12-31.2'
+$script:Version = '2026-12-31.3'
 $script:RepoRoh = 'https://raw.githubusercontent.com/SlayerOfTime154/PC-Wartung/main/'
 
 $ErrorActionPreference = 'Continue'
@@ -437,6 +437,16 @@ $enPaare = @(
     'DNS-Cache geleert.', 'DNS cache flushed.'
     'Winsock und TCP/IP komplett zurücksetzen? (Neustart nötig)', 'Fully reset Winsock and TCP/IP? (restart required)'
     'Netzwerk-Stack zurückgesetzt, Neustart erforderlich.', 'Network stack reset, restart required.'
+    # Netzwerkbrücke und feste IP (2026-12-31.3)
+    'Netzwerkbrücke', 'Network bridge'
+    '{0}: RSC und LSO sind aus.', '{0}: RSC and LSO are off.'
+    '{0}: RSC und LSO werden nicht unterstützt.', '{0}: RSC and LSO are not supported.'
+    '{0} ist aktiv, aber kein Mitglied der Brücke wurde erkannt. RSC/LSO wurde nicht geprüft (Ausgabe von "netsh bridge show adapter" prüfen).', '{0} is active, but no bridge member was detected. RSC/LSO was not checked (check the output of "netsh bridge show adapter").'
+    '{0}: RSC oder LSO ist an. Zusammen mit einer Netzwerkbrücke kann das den Download stark bremsen.', '{0}: RSC or LSO is on. Together with a network bridge this can slow downloads down a lot.'
+    'RSC und LSO für {0} ausschalten? (Verbindung kann kurz abbrechen)', 'Turn off RSC and LSO for {0}? (connection may drop briefly)'
+    '{0}: RSC und LSO ausgeschaltet. Zurück: Enable-NetAdapterRsc bzw. Enable-NetAdapterLso -Name "{0}"', '{0}: RSC and LSO turned off. To undo: Enable-NetAdapterRsc and Enable-NetAdapterLso -Name "{0}"'
+    '{0}: RSC oder LSO ließ sich nicht ausschalten.', '{0}: RSC or LSO could not be turned off.'
+    'Feste IP-Adresse gefunden: {0}. Ein Zurücksetzen löscht sie wahrscheinlich, danach muss sie neu eingetragen werden.', 'Static IP address found: {0}. A reset will probably delete it, and you would have to enter it again.'
     'Windows:       {0} (Build {1})', 'Windows:       {0} (build {1})'
     'Letzter Start: {0:dd.MM.yyyy HH:mm} ({1:N1} Tage her)', 'Last boot:     {0:yyyy-MM-dd HH:mm} ({1:N1} days ago)'
     'Herunterfahren mit Schnellstart ist kein echter Neustart. Für einen frischen Zustand "Neu starten" wählen.', 'Shutting down with Fast Startup is not a real restart. Choose "Restart" for a fresh state.'
@@ -1825,13 +1835,65 @@ function Modul-Laufwerke {
     else { foreach ($v in $ntfs) { Info "defrag $($v.DriveLetter): ..."; & defrag.exe "$($v.DriveLetter):" /O } }
 }
 
+# Adapter, die in einer Windows-Netzwerkbrücke stecken (Spalte IsBridged aus "netsh bridge show adapter")
+function Get-BrueckenAdapter {
+    $zeilen = @(& netsh.exe bridge show adapter 2>$null)
+    foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue)) {
+        if (-not $a.InterfaceGuid) { continue }
+        foreach ($z in $zeilen) {
+            if ("$z".IndexOf("$($a.InterfaceGuid)", [StringComparison]::OrdinalIgnoreCase) -ge 0 -and "$z" -match '\s(Yes|No|Ja|Nein)\s+(Yes|No|Ja|Nein)\s+\S+\s*$' -and $Matches[1] -in 'Yes', 'Ja') { $a; break }
+        }
+    }
+}
+
+# 'An' = RSC oder LSO ist an, 'Aus' = beides aus, 'NichtUnterstuetzt' = der Adapter kann weder RSC noch LSO
+function Test-RscLso([string]$name) {
+    $rsc = Get-NetAdapterRsc -Name $name -ErrorAction SilentlyContinue
+    $lso = Get-NetAdapterLso -Name $name -ErrorAction SilentlyContinue
+    if (-not $rsc -and -not $lso) { return 'NichtUnterstuetzt' }
+    if ($rsc.IPv4Enabled -or $rsc.IPv6Enabled -or $lso.V1IPv4Enabled -or $lso.IPv4Enabled -or $lso.IPv6Enabled) { return 'An' }
+    return 'Aus'
+}
+
+# RSC/LSO fassen Pakete zusammen. In einer Netzwerkbrücke kann das den Durchsatz stark drücken.
+function Pruefe-Netzwerkbruecke {
+    $adapter = @(Get-BrueckenAdapter)
+    if ($adapter.Count -eq 0) {
+        # Kein stiller Fehler: Brücken-Adapter aktiv, aber kein Mitglied erkannt (z. B. andere netsh-Ausgabe)
+        $bruecke = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' -and $_.InterfaceDescription -like '*Multiplexor*' })
+        if ($bruecke.Count -gt 0) {
+            Unter (T 'Netzwerkbrücke')
+            Hinweis ((T '{0} ist aktiv, aber kein Mitglied der Brücke wurde erkannt. RSC/LSO wurde nicht geprüft (Ausgabe von "netsh bridge show adapter" prüfen).') -f (($bruecke | ForEach-Object { $_.Name }) -join ', '))
+        }
+        return
+    }
+    Unter (T 'Netzwerkbrücke')
+    foreach ($a in $adapter) {
+        $zustand = Test-RscLso $a.Name
+        if ($zustand -eq 'NichtUnterstuetzt') { Info ((T '{0}: RSC und LSO werden nicht unterstützt.') -f $a.Name); continue }
+        if ($zustand -eq 'Aus') { Gut ((T '{0}: RSC und LSO sind aus.') -f $a.Name); continue }
+        Hinweis ((T '{0}: RSC oder LSO ist an. Zusammen mit einer Netzwerkbrücke kann das den Download stark bremsen.') -f $a.Name)
+        if ($NurAnzeigen -or -not (JaNein ((T 'RSC und LSO für {0} ausschalten? (Verbindung kann kurz abbrechen)') -f $a.Name))) { continue }
+        Disable-NetAdapterRsc -Name $a.Name -Confirm:$false -ErrorAction SilentlyContinue
+        Disable-NetAdapterLso -Name $a.Name -Confirm:$false -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 5
+        if ((Test-RscLso $a.Name) -eq 'An') { Hinweis ((T '{0}: RSC oder LSO ließ sich nicht ausschalten.') -f $a.Name) }
+        else { Gut ((T '{0}: RSC und LSO ausgeschaltet. Zurück: Enable-NetAdapterRsc bzw. Enable-NetAdapterLso -Name "{0}"') -f $a.Name) }
+    }
+}
+
 function Modul-Netzwerk {
     Tabelle @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' }) @('Name', 'InterfaceDescription', 'LinkSpeed')
     if (Test-Connection -ComputerName 1.1.1.1 -Count 2 -Quiet -ErrorAction SilentlyContinue) { Gut (T 'Internet erreichbar (1.1.1.1).') } else { Hinweis (T 'Keine Verbindung zu 1.1.1.1.') }
     try { Resolve-DnsName microsoft.com -ErrorAction Stop | Out-Null; Gut (T 'DNS-Auflösung funktioniert.') } catch { Hinweis (T 'DNS-Auflösung fehlgeschlagen.') }
+    Pruefe-Netzwerkbruecke
     if ($NurAnzeigen) { return }
     & ipconfig.exe /flushdns | Out-Null
     Gut (T 'DNS-Cache geleert.')
+    if (-not $Unbeaufsichtigt) {
+        $fest = @(Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Manual -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceAlias -notlike 'vEthernet*' })
+        if ($fest.Count -gt 0) { Hinweis ((T 'Feste IP-Adresse gefunden: {0}. Ein Zurücksetzen löscht sie wahrscheinlich, danach muss sie neu eingetragen werden.') -f (($fest | ForEach-Object { "$($_.InterfaceAlias) $($_.IPAddress)/$($_.PrefixLength)" }) -join ', ')) }
+    }
     if (JaNein (T 'Winsock und TCP/IP komplett zurücksetzen? (Neustart nötig)')) {
         & netsh.exe winsock reset | Out-Null
         & netsh.exe int ip reset | Out-Null
